@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 排盘落盘产物（个案数据，不入库）
+bazi_*/
+zw_*/
+yao_*/
+qimen_*/
+liuren_*/
+taiyi_*/
+fs_*/
+astro_*/
+mbti_*/
+*.docx
+*.pdf
