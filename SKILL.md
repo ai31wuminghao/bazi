@@ -9,10 +9,24 @@ description: >
   结论只依盘面证据，按证据强度分级与确定性分档；只有完全肯定才给确定答案，不推定真人身份／外貌／学历／相遇场景。
   四体系以上各自独立成案、禁止跨体系混断，仅允许声明式互参。
   中间结果落盘为文件，对话仅保留摘要。
-  触发：/bazi、排盘、命局分析、紫微斗数、起卦占事、奇门择时择方、大六壬、太乙、风水、择吉、称骨、五运六气、姓名五格、81 数理、皇极经世、元会运世、占星、界、MBTI、荣格八维。
+  触发：/bazi、排盘、命局分析、紫微斗数、起卦占事、奇门择时择方、大六壬、太乙神数、
+  八宅风水、玄空飞星、择吉、称骨、五运六气、姓名五格、81 数理、皇极经世、元会运世、
+  古典占星、星盘、上升星座、宫位相位、占星界、托勒密界、埃及界、MBTI、荣格八维、功能栈。
+  **不触发**：单字「界」「盘」「卦」「运」等过宽词；仅当用户明确提到上述词组或直接点名某体系时才启用本技能。
 ---
 
 # 一、体系路由（先路由，再执行）
+
+## 0. 轻量模式（先判断，再决定走不走 A–E）
+
+**满足以下任一条即为轻量请求，直接出结果，不走 A–E、不落盘、不出分阶段摘要：**
+
+- 单点查询：查某一个数理、某一天的择吉、某一年的五运六气、某一个皇极经世运／会、某张星盘的一个字段；
+- 用户明确说「简单说」「一句话」「不用写文件」「只要结论」；
+- 只需脚本就能给出完整答案、且不涉及断语推演（如「1990 年男命八宅命卦是什么」）。
+
+**轻量模式仍须遵守**：脚本层强制（不得心算）、口径声明原样转述、自检全 true 才输出、证据层级与确定性分档、输出前自审 8 项。
+**轻量模式不适用**：终身格局、大运流年、专项评分、多体系互参、扩展话题——这些一律走 A–E。
 
 | 用户意图 | 体系 | 排盘脚本 | 执行协议 |
 |---|---|---|---|
@@ -59,35 +73,46 @@ description: >
 python scripts/selftest.py
 
 # 各体系（均在 scripts/ 目录下执行）
-python pan_bazi.py 1990 1 1 12 0 男 --lon 104.07
-python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男
+python pan_bazi.py 1990 1 1 12 0 男 --city 成都          # 经度必填；--no-tst 才按钟表时间
+python pan_bazi.py 1990 1 1 12 0 男 --lon 0 --tz 8        # --lon 0 是合法经度，不会被当成缺省
+python pan_bazi.py 2023 2 15 12 0 男 --lunar --leap --city 成都   # 农历输入（--leap 为闰月）
+python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男        # 时辰、性别必填
+python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男 --tst --city 成都   # 改用真太阳时
 python pan_liuyao.py liuyao --lines 111000 --date 2026-12-17 --hour 10 --moving 3
 python pan_liuyao.py meihua --date 2026-12-17 --hour 10
-python pan_qimen.py 2026 12 17 10
+python pan_qimen.py 2026 12 17 10                          # 仅拆补法；置闰法未实现
 python pan_liuren.py 2026 12 17 10
 python pan_taiyi.py 2026
-python pan_fengshui.py bazhai  --year 1990 --gender 男 --sit 乾 --face 巽
+python pan_fengshui.py bazhai  --year 1990 --gender 男 --sit 乾 --face 巽   # 性别必填
 python pan_fengshui.py xuankong --year 2026 --sit 壬 --face 丙
-python pan_misc.py chenggu 1990 1 1 12 --lon 104.07
+python pan_misc.py chenggu 1990 1 1 12
 python pan_misc.py wuyun 2026
 python pan_misc.py zeji 2026 12 17
-python pan_misc.py wuge 张 11 三 3 丰 4
+python pan_misc.py wuge 张 11 三丰 3,4      # <姓> <姓各字笔画,逗号分隔> <名> <名各字笔画,逗号分隔>，恰好 4 个参数
 python pan_misc.py shuli 61            # 单查一数理（可 >81，自动减 80）
 python pan_misc.py shuli-diff          # 81 数理三套分级的全部分歧
 python pan_huangji.py info             # 皇极经世常量与十二会总表
 python pan_huangji.py hui 7            # 午会详表
 python pan_huangji.py yun 196          # 第 196 运 → 午会鼎九四
 python pan_huangji.py run              # 四正卦闰爻主节气表（含爻变反算校验）
-python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --hsys P
-python pan_astro.py 1990 1 1 12 --bounds egyptian   # 改用埃及界
+python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --hsys P   # 经纬度、时区必填
+python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --bounds egyptian   # 改用埃及界
 python pan_astro.py bounds ptolemy                   # 导出界表
 ```
 
-**自检通过是断盘的前置条件**：`python scripts/selftest.py` 退出码须为 0（当前 84/84）。任何脚本改动后必须重跑。
+**所有脚本的共同约定**
+
+- 输入缺失、非法、有歧义时一律**报错并以退出码 2 终止**，不静默降级；看到 `输入错误：…` 即表示本次排盘无效，不得继续断盘。
+- 中国 1986–1991 夏令时**始终还原**；夏令时开始日 02:00–02:59 不存在、结束日 01:00–01:59 出现两次，
+  遇到这两种情形脚本会报错，歧义须用 `--dst-ambiguous dst|standard` 显式指定。
+- 真太阳时口径：八字默认开启（须给经度），紫微／六壬／奇门／六爻／称骨默认关闭（`--tst` 开启），
+  占星不做真太阳时（黄经由世界时直接计算）。口径一律写进落盘文件。
+
+**自检通过是断盘的前置条件**：`python scripts/selftest.py` 退出码须为 0（当前 187/187）。任何脚本改动后必须重跑。
 
 **脚本输出的「口径声明」与「自检」必须原样抄入落盘文件**，因为其中记录了本次采用的流派与已知分歧；「自检」出现 false 时禁止继续断盘，须先定位问题。
 
-依赖：`lunar_python`、`sxtwl`、`iztro-py`、`pyswisseph`（均已安装）。`pyswisseph` 缺外部星历文件时自动回退 Moshier 内置星历。
+依赖：`lunar_python`、`iztro-py`、`pyswisseph`（版本见 `requirements.txt`，已锁定）。`pyswisseph` 缺外部星历文件时自动回退 Moshier 内置星历。
 
 **基础表唯一事实源**：`scripts/core_ganzhi.py`（干支、藏干权重、纳音、十二长生、旬空、十神、刑冲合害破、神煞、节气）、`scripts/core_calendar.py`（儒略日、日干支、均时差、真太阳时、中国夏令时、时辰交界、城市经纬度）、`scripts/core_shuli.py`（姓名学 81 数理三套分级＋判词＋诱导作用）。任何体系都不得自带另一套干支表或数理表。
 
@@ -142,7 +167,12 @@ python pan_astro.py bounds ptolemy                   # 导出界表
 
 **禁止一次性生成全部分析。** 按 A→E 顺序执行，阶段内部禁止跳步；每阶段完成后：全文写入文件 → 对话只输出 ≤15 行摘要 → 更新《盘面档案》→ 再进入下一阶段。
 
-工作目录：`bazi_<公历生日YYYYMMDD>/`
+**工作目录命名（隐私）**：统一用**非识别性 ID**，`case_<8 位随机十六进制>/`（如 `case_3f9a21c7/`），
+**禁止用出生日期、姓名、出生地命名目录或文件**。出生数据只写在 `00_盘面档案.md` 内部。
+目录与用户身份的对应关系不写入任何文件。
+
+**不落盘模式**：用户说「不要写文件」「只在对话里说」时，全程不建目录、不写文件，直接在对话中给出结果，
+但仍须遵守脚本层强制、口径声明、证据分级、确定性分档与输出前自审。
 
 | 文件 | 内容 | 阶段 |
 |---|---|---|
@@ -167,7 +197,9 @@ python pan_astro.py bounds ptolemy                   # 导出界表
 1. **事实分离**：各体系文件各自独立；同一问题两体系分别给出结论，冲突时**并列陈述＋注明体系差异**，禁止取平均、禁止强行调和。
 2. **分工不重叠**：终身格局与大运趋势 → 八字／紫微；单一事件短期成败 → 六爻／六壬；择时择方 → 奇门；择日 → 择吉；国运年成 → 太乙；阳宅 → 风水。用六爻断终身、用八字断单事件成败均为越界，须声明并降级证据层级。
 3. **互参增益仅一处**：两体系结论同向时，证据层级可上调一档并标注「双体系同向」；反向时下调，并提示用户以现实反馈校准。
-4. **落盘命名**：紫微 `zw_00_盘面档案.md`…；六爻／梅花一事一案 `yao_<YYYYMMDD_HHmm>/`；奇门 `qimen_<YYYYMMDD_HHmm>/`；六壬 `liuren_<YYYYMMDD_HHmm>/`；太乙 `taiyi_<YYYY>/`；风水 `fs_<坐山><向首>_<年份>/`；占星 `astro_<YYYYMMDD_HHmm>/`；MBTI `mbti_<YYYYMMDD>/`。各体系均须先建各自的 00 档案。
+4. **落盘命名**：一律 `case_<8 位随机十六进制>/`，各体系在其下建子目录：紫微 `zw/`；六爻／梅花一事一案 `yao/`；
+   奇门 `qimen/`；六壬 `liuren/`；太乙 `taiyi/`；风水 `fs/`；占星 `astro/`；MBTI `mbti/`。
+   **禁止用出生日期、姓名、出生地、坐向等可识别信息命名**。各体系均须先建各自的 00 档案。
 
 # 六、扩展话题协议
 

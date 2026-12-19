@@ -15,8 +15,23 @@ from __future__ import annotations
 import argparse
 import json
 
-from iztro_py import astro
-from iztro_py.i18n.locales.zh_CN import translations as _ZH
+try:
+    from iztro_py import astro
+    from iztro_py.i18n.locales.zh_CN import translations as _ZH
+except ImportError as _e:  # pragma: no cover
+    raise ImportError(
+        "iztro-py 内部接口不可用：i18n.locales.zh_CN 属 iztro-py 的内部模块路径，"
+        "升级后可能变更。本技能锁定 iztro-py==0.5.1，"
+        "请执行：python -m pip install -r requirements.txt。"
+        f"原始错误：{_e}"
+    ) from _e
+
+if not all(k in _ZH for k in ("stars", "heavenlyStem", "earthlyBranch")):
+    raise ImportError(
+        "iztro-py 的 zh_CN 翻译表结构与预期不符（缺 stars / heavenlyStem / earthlyBranch）。"
+        "本技能锁定 iztro-py==0.5.1，请勿升级后直接运行。"
+    )
+
 from lunar_python import Solar
 
 _STAR_ZH = {}
@@ -100,7 +115,23 @@ def lunar_day_of(y, m, d, ti):
     return lu.getDay(), lu.getYearInGanZhi(), lu.getMonthInGanZhi(), lu.getDayInGanZhi()
 
 
-def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="default"):
+def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="default",
+          minute=0, lon=None, tz=8.0, use_tst=False, lunar=False, leap=False,
+          ambiguous=None, city=None):
+    """返回完整紫微盘面 dict。缺时辰／性别一律抛 InputError，不取默认值。
+
+    时间口径：默认标准时（钟表时间，仅还原 1986–1991 夏令时）；
+    use_tst=True 时才改用真太阳时（须给经度）。紫微主流用标准时，八字主流用真太阳时。
+    """
+    import core_calendar as C
+    C.validate_gender(gender)
+    if late_zi not in ("next_day", "same_day"):
+        raise C.InputError(f"late_zi 必须是 next_day 或 same_day，收到 {late_zi!r}")
+    dt, detail = C.resolve_input_time(y, m, d, hour, minute, lunar=lunar, leap=leap,
+                                      lon=lon, tz=tz, use_tst=use_tst, ambiguous=ambiguous,
+                                      city=city)
+    detail["性别"] = gender
+    y, m, d, hour = dt.year, dt.month, dt.day, dt.hour
     ti = hour_to_time_index(hour, late_zi)
     a = astro.by_solar(f"{y}-{m}-{d}", ti, gender, fix_leap, "zh-CN")
 
@@ -136,13 +167,17 @@ def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="d
     out = {
         "口径声明": {
             "安星算法": "iztro 通用版本（algorithm=default）" if algorithm == "default" else algorithm,
-            "历法": "公历输入，内部换算农历；闰月处理：fix_leap=%s（闰月前十五日归本月、后十五日归下月）" % fix_leap,
+            "历法": "公历输入（--lunar 时为农历），内部换算农历；闰月处理：fix_leap=%s（闰月前十五日归本月、后十五日归下月）" % fix_leap,
             "晚子时": "23:00-24:00 记为晚子时（时序 12，按次日农历日安紫微）" if late_zi == "next_day"
                       else "23:00-24:00 记为次日子时（时序 0）",
+            "时间校正": ("真太阳时＋夏令时还原（--tst）" if use_tst
+                        else "标准时（钟表时间），仅还原 1986–1991 夏令时；紫微主流用标准时，"
+                             "需真太阳时请加 --tst 并给 --lon/--city"),
             "四化": "生年四化采用通行的十干四化表（庚干四化存在流派争议，见 references/ziwei.md）",
             "亮度": "庙旺得利平不陷，来自 iztro 内置亮度表；本脚本另内置副本做一致性自检",
             "起紫微": "本脚本独立实现《全书》借数算法，与 iztro 结果交叉校验",
         },
+        "输入与校正": detail,
         "输入": {"公历": f"{y}-{m}-{d}", "时辰序号": ti, "性别": gender},
         "农历": a.lunar_date,
         "农历日": lday,
@@ -165,19 +200,20 @@ def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="d
             star_pos[s.translate_name()] = p.translate_earthly_branch()
 
     # 1) 紫微定位交叉校验（独立算法 vs iztro）
+    zw_detail = {"局": ju_name, "农历日": lday}
     if ju and "紫微" in star_pos:
         exp = YIN0[ziwei_index(ju, lday)]
-        checks["紫微定位(独立算法)"] = exp
-        checks["紫微定位(iztro)"] = star_pos["紫微"]
+        zw_detail["独立算法"] = exp
+        zw_detail["iztro"] = star_pos["紫微"]
         checks["紫微定位一致"] = (exp == star_pos["紫微"])
     else:
-        checks["紫微定位一致"] = None
+        checks["紫微定位一致"] = False
 
     # 2) 紫府镜像
     if "紫微" in star_pos and "天府" in star_pos:
         checks["紫府镜像"] = MIRROR[star_pos["紫微"]] == star_pos["天府"]
     else:
-        checks["紫府镜像"] = None
+        checks["紫府镜像"] = False
 
     # 3) 星系间隔
     zi = star_pos.get("紫微")
@@ -197,12 +233,14 @@ def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="d
                     ok_series = False
     checks["星系间隔"] = ok_series
 
-    # 4) 命身对称（以生月宫为轴：命宫与身宫地支之和恒为 寅+卯 起点对称）
-    #    命宫 = 生月宫逆数至生时；身宫 = 生月宫顺数至生时 → 二者相对生月宫对称
+    # 4) 命宫／身宫公式校验（命宫＝生月宫逆数至生时，身宫＝顺数至生时）
+    #    ⇒ 身宫 − 命宫 ≡ 2 × 时辰序 (mod 12)；子时与晚子时命身同宫
     s_b = BRANCHES.index(soul.translate_earthly_branch())
     b_b = BRANCHES.index(body.translate_earthly_branch())
-    checks["命身同宫或对称"] = ((s_b + b_b) % 2 == 0)  # 地支序号奇偶互补即为对称
-    checks["命身同宫"] = (s_b == b_b)
+    checks["命身间隔=2×时辰序"] = ((b_b - s_b) % 12) == ((2 * ti) % 12)
+    ming_shen = {"命宫地支": soul.translate_earthly_branch(),
+                 "身宫地支": body.translate_earthly_branch(),
+                 "是否同宫": s_b == b_b}
 
     # 5) 亮度表一致性
     ok_bright = True
@@ -216,29 +254,57 @@ def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="d
                     ok_bright = False
     checks["亮度表一致"] = ok_bright
 
+    out["紫微定位"] = zw_detail
+    out["命身关系"] = ming_shen
     out["自检"] = checks
     return out
 
 
 if __name__ == "__main__":
+    import sys
+    import core_calendar as C
+
     ap = argparse.ArgumentParser()
-    ap.add_argument("--date", help="公历日期 YYYY-MM-DD")
-    ap.add_argument("--hour", type=int, help="出生钟点（0-23）")
-    ap.add_argument("--gender", choices=["男", "女"], help="性别")
+    ap.add_argument("--date", help="公历日期 YYYY-MM-DD（用 --lunar 时为农历）")
+    ap.add_argument("--hour", type=int, help="出生钟点（0-23，必填）")
+    ap.add_argument("--minute", type=int, default=0)
+    ap.add_argument("--gender", choices=["男", "女"], help="性别（必填）")
     ap.add_argument("pos", nargs="*", help="可选位置参数：年 月 日 时 性别")
     ap.add_argument("--late-zi", choices=["next_day", "same_day"], default="next_day")
-    ap.add_argument("--fix-leap", action="store_true", default=True)
+    ap.add_argument("--no-fix-leap", action="store_true",
+                    help="关闭闰月修正（默认开启：闰月前十五日归本月、后十五日归下月）")
+    ap.add_argument("--lon", type=float, default=None)
+    ap.add_argument("--city", type=str, default=None)
+    ap.add_argument("--tz", type=float, default=8.0)
+    ap.add_argument("--tst", action="store_true",
+                    help="改用真太阳时（须同时给 --lon 或 --city）；默认用标准时")
+    ap.add_argument("--lunar", action="store_true", help="输入为农历日期")
+    ap.add_argument("--leap", action="store_true", help="农历闰月（须配合 --lunar）")
+    ap.add_argument("--dst-ambiguous", choices=["dst", "standard"], default=None)
     a = ap.parse_args()
 
     if a.date:
-        y, m, d = [int(x) for x in a.date.replace("/", "-").split("-")]
-        hour = a.hour if a.hour is not None else 12
-        gender = a.gender or "男"
+        try:
+            y, m, d = [int(x) for x in a.date.replace("/", "-").split("-")]
+        except ValueError:
+            ap.error("--date 格式应为 YYYY-MM-DD")
+        hour = a.hour
+        gender = a.gender
     else:
         if len(a.pos) < 5:
             ap.error("需提供 --date/--hour/--gender，或位置参数：年 月 日 时 性别")
         y, m, d, hour = int(a.pos[0]), int(a.pos[1]), int(a.pos[2]), int(a.pos[3])
         gender = a.pos[4]
+    if hour is None:
+        ap.error("缺出生时辰：命宫／身宫依赖时辰，必须提供 --hour（或位置参数第 4 项）")
+    if gender is None:
+        ap.error("缺性别：大限／小限依赖性别，必须提供 --gender（或位置参数第 5 项）")
 
-    print(json.dumps(build(y, m, d, hour, gender, a.late_zi, a.fix_leap),
-                     ensure_ascii=False, indent=2, default=str))
+    try:
+        out = build(y, m, d, hour, gender, a.late_zi, not a.no_fix_leap,
+                    minute=a.minute, lon=a.lon, tz=a.tz, use_tst=a.tst,
+                    lunar=a.lunar, leap=a.leap, ambiguous=a.dst_ambiguous, city=a.city)
+    except C.InputError as e:
+        print(f"输入错误：{e}", file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(out, ensure_ascii=False, indent=2, default=str))

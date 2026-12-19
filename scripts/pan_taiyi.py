@@ -193,6 +193,14 @@ def build(year: int, base: int = 10153917, yang: bool = True) -> dict:
             "杜塞(算得五)": zhu["是否杜塞(五算)"] or ke["是否杜塞(五算)"],
             "阴阳和": _yinyang_he(gong, tm, zhu["算"], ke["算"]),
         },
+        "自检": {
+            "太岁干支与公元年干支一致": tai_sui == G.jiazi_at((year - 4) % 60),
+            "入局数在1–72内": 1 <= ruju_1 <= 72,
+            "入纪年数在1–60内": 1 <= ru_ji_years <= 60,
+            "太乙宫数在1–8内（不入中五）": 1 <= gong <= 8 and gong != 5,
+            "主客算为正整数": isinstance(zhu["算"], int) and zhu["算"] > 0
+                          and isinstance(ke["算"], int) and ke["算"] > 0,
+        },
     }
 
 

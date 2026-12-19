@@ -9,10 +9,13 @@
 | 黄道 | 回归黄道（tropical） |
 | 星历 | Swiss Ephemeris；缺外部星历文件时自动回退 Moshier 内置星历（行星精度约 1 角秒） |
 | 宫位制 | 默认 Placidus；可选 Whole Sign（`--hsys W`）、Equal（`A`）、Porphyry（`O`）、Regiomontanus（`R`）、Campanus（`C`） |
-| 时区 | `--tz`（默认 UTC+8）；中国 1986–1991 夏令时自动还原 |
+| 时区 | `--tz`（**必填**，无默认值）；中国 1986–1991 夏令时自动还原 |
+| 经纬度 | `--lon`／`--lat`（**必填**，无默认值；不再默认成都） |
 | 交点 | 默认平北交点（Mean Node），`--true-node` 切换真交点 |
 | 昼夜（sect） | 太阳在七至十二宫（地平线上）为昼盘 |
 | 福点 | 昼盘 ASC＋Moon−Sun；夜盘 ASC＋Sun−Moon |
+| 真太阳时 | **不做**——黄经由世界时直接计算，真太阳时对占星无意义 |
+| 夏令时边界 | 开始日 02:00–02:59 不存在、结束日 01:00–01:59 歧义，两种情形脚本报错；歧义用 `--dst-ambiguous dst\|standard` 指定 |
 
 ## 二、本质尊贵（essential dignities）
 

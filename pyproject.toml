@@ -1,0 +1,22 @@
+[project]
+name = "bazi-skill"
+version = "1.2.0"
+description = "中国传统术数与新兴术数的确定性排盘技能（八字、紫微、六爻、奇门、六壬、太乙、玄空、皇极经世、占星、MBTI 等）"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "lunar_python==1.5.0",
+    "iztro-py==0.5.1",
+    "pyswisseph==2.10.3.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools]
+packages = []
+
+[tool.pytest.ini_options]
+testpaths = ["scripts"]
+python_files = ["selftest.py"]

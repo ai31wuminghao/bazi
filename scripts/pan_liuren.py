@@ -206,13 +206,11 @@ def tianjiang(tp: dict[str, str], day_gan: str, shi_zhi: str, gui="dadian") -> d
             "顺逆": "顺布" if shun else "逆布", "贵人临地盘": gui_dipan}
 
 
-def build(y, m, d, h, minute=0, lon=None, gui="dadian"):
-    raw = datetime(y, m, d, h, minute)
-    dt = raw
-    detail = {"原始输入": raw.strftime("%Y-%m-%d %H:%M")}
-    if lon is not None:
-        dt, dtl = C.true_solar_time(raw, lon)
-        detail["真太阳时校正"] = dtl
+def build(y, m, d, h, minute=0, lon=None, gui="dadian", use_tst=False, tz=8.0,
+          lunar=False, leap=False, ambiguous=None, city=None):
+    dt, detail = C.resolve_input_time(y, m, d, h, minute, lunar=lunar, leap=leap,
+                                      lon=lon, tz=tz, use_tst=use_tst,
+                                      ambiguous=ambiguous, city=city)
 
     s = C.Solar.fromYmdHms(dt.year, dt.month, dt.day, dt.hour, dt.minute, 0)
     ec = s.getLunar().getEightChar()
@@ -236,6 +234,7 @@ def build(y, m, d, h, minute=0, lon=None, gui="dadian"):
             "天将": "贵人、腾蛇、朱雀、六合、勾陈、青龙、天空、白虎、太常、玄武、太阴、天后；贵人临地盘亥子丑寅卯辰顺布，巳午未申酉戌逆布",
             "昼夜贵": "卯至申时用昼贵，酉至寅时用夜贵；" + ("本次采用《六壬大全》系口诀" if gui == "dadian" else "本次采用《御定星历考原》《大六壬指南》系口诀"),
             "争议": "昼夜贵（壬癸蛇兔/兔蛇）、涉害深浅算法、昴星俯视取法、返吟无克三传，各派不同",
+            "时间口径": "标准时（钟表时间，已还原 1986–1991 夏令时）；加 --tst 才改用真太阳时",
         },
         "输入与校正": detail,
         "日干支": day_gz, "占时": shi_gz,
@@ -249,11 +248,15 @@ def build(y, m, d, h, minute=0, lon=None, gui="dadian"):
             "四课上下神自洽": all(tp[k["下神"]] == k["上神"] for k in kes),
             "三传不重复(非伏吟)": len({san["初传"], san["中传"], san["末传"]}) == 3
                                  or san["发用法"].startswith("伏吟"),
+            "天地盘十二辰齐备且不重复": len(tp) == 12 and len(set(tp.values())) == 12,
+            "占时地支与钟点一致": shi_zhi == G.ZHI[C.shichen_index(dt)],
         },
     }
 
 
 if __name__ == "__main__":
+    import sys
+
     ap = argparse.ArgumentParser()
     ap.add_argument("year", type=int)
     ap.add_argument("month", type=int)
@@ -261,7 +264,19 @@ if __name__ == "__main__":
     ap.add_argument("hour", type=int)
     ap.add_argument("--minute", type=int, default=0)
     ap.add_argument("--lon", type=float, default=None)
+    ap.add_argument("--city", type=str, default=None)
+    ap.add_argument("--tz", type=float, default=8.0)
+    ap.add_argument("--tst", action="store_true", help="改用真太阳时（须给 --lon 或 --city）")
+    ap.add_argument("--lunar", action="store_true", help="输入为农历日期")
+    ap.add_argument("--leap", action="store_true", help="农历闰月（须配合 --lunar）")
+    ap.add_argument("--dst-ambiguous", choices=["dst", "standard"], default=None)
     ap.add_argument("--gui", choices=["dadian", "kaoyuan"], default="dadian")
     a = ap.parse_args()
-    print(json.dumps(build(a.year, a.month, a.day, a.hour, a.minute, a.lon, a.gui),
-                     ensure_ascii=False, indent=2))
+    try:
+        out = build(a.year, a.month, a.day, a.hour, a.minute, a.lon, a.gui,
+                    use_tst=a.tst, tz=a.tz, lunar=a.lunar, leap=a.leap,
+                    ambiguous=a.dst_ambiguous, city=a.city)
+    except C.InputError as e:
+        print(f"输入错误：{e}", file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(out, ensure_ascii=False, indent=2))

@@ -1,0 +1,11 @@
+# 运行时依赖（版本已锁定，保证换机器可复现自检结果）
+lunar_python==1.5.0
+iztro-py==0.5.1
+pyswisseph==2.10.3.2
+
+# 说明：
+# - sxtwl（寿星万年历）曾列为依赖，但脚本从未 import，已移除。
+# - LunarCalendar 同理未使用。
+# - pyswisseph 缺外部星历文件时自动回退 Moshier 内置星历（行星精度约 1 角秒）。
+# - iztro-py 0.5.1 的 i18n 路径（iztro_py.i18n.locales.zh_CN）属内部接口，
+#   升级前须先跑 python scripts/selftest.py；脚本启动时亦会自检该接口是否可用。

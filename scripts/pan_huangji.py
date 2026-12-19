@@ -195,6 +195,13 @@ def hui_info(hui: int) -> dict:
         "分界": f"{guas[2]['卦']}九三为界：前 15 运主{h['节气'][0]}，后 15 运主{h['节气'][1]}",
         "五卦": guas,
         "闰卦": [k for k, v in RUN_YAO.items() if hui in v["统会"]],
+        "自检": {
+            "五卦起止运连续覆盖本会": [g["起运"] for g in guas] == [yun0 + i * 6 for i in range(5)]
+                                  and guas[-1]["止运"] == yun0 + YUN_PER_HUI - 1,
+            "卦名与上下卦反查一致": all(GUA_NAME2POS[g["卦"]][2] == g["下卦"]
+                                  and GUA_NAME2POS[g["卦"]][3] == g["上卦"] for g in guas),
+            "每卦六爻齐备": all(len(g["六爻"]) == 6 for g in guas),
+        },
     }
 
 
@@ -219,6 +226,13 @@ def yun_info(yun: int) -> dict:
         "起世": shi0, "止世": shi0 + SHI_PER_YUN - 1,
         "年数": NIAN_PER_YUN,
         "说明": "一爻管一运（12 世 360 年）；会之中卦九三为前后两节气分界",
+        "自检": {
+            "会号在1–12内": 1 <= hui <= 12,
+            "爻序在1–6内": 1 <= yi <= 6,
+            "起世与运号一致": shi0 == (yun - 1) * SHI_PER_YUN + 1,
+            "卦名与上下卦反查一致": GUA_NAME2POS[name][2] == xia and GUA_NAME2POS[name][3] == shang,
+            "节气取自本会两节气": jq in h["节气"],
+        },
     }
 
 
@@ -259,6 +273,11 @@ def gua_info(name: str) -> dict:
         "会": hui, "支": h["支"], "会内序": idx,
         "起运": yun0, "止运": yun0 + 5, "年数": 6 * NIAN_PER_YUN,
         "是否中卦": idx == 3,
+        "自检": {
+            "卦名与上下卦反查一致": GUA_NAME2POS[name][2] == xia and GUA_NAME2POS[name][3] == shang,
+            "起运落在本会范围内": (hui - 1) * YUN_PER_HUI + 1 <= yun0 <= hui * YUN_PER_HUI,
+            "六爻齐备": len(y) == 6,
+        },
     }
 
 

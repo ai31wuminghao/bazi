@@ -112,12 +112,12 @@ bazi/
 ├── registry.md              本文件：体系注册表、来源、分歧、证据分级
 ├── scripts/                 确定性计算层（唯一事实源）
 │   ├── core_ganzhi.py       干支／藏干权重／纳音／长生／旬空／十神／刑冲合害破／神煞／节气
-│   ├── core_calendar.py     儒略日／日干支／均时差／真太阳时／夏令时／时辰交界／城市经纬度
+│   ├── core_calendar.py     儒略日／日干支／均时差／真太阳时／中国夏令时／时辰交界／参数校验／农历换算
 │   ├── core_shuli.py        姓名学 81 数理（三套分级并列）＋ 判词 ＋ 诱导作用 ＋ 超 81 换算
 │   ├── pan_bazi.py  pan_ziwei.py  pan_liuyao.py  pan_qimen.py
 │   ├── pan_liuren.py  pan_taiyi.py  pan_fengshui.py  pan_misc.py  pan_astro.py
 │   ├── pan_huangji.py       皇极经世：元会运世／六十卦配十二会／四正卦闰爻／开物闭物
-│   ├── selftest.py          回归自检（当前 84/84，退出码 0）
+│   ├── selftest.py          回归自检（当前 187/187，退出码 0）
 │   └── export_tables.py     把内嵌硬表导出到 data/
 ├── data/                    可读版硬表（由 export_tables.py 从脚本导出，勿手改）
 ├── references/              各体系执行协议与表项说明

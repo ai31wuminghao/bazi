@@ -123,6 +123,14 @@ def liuqin(palace_wx: str, zhi: str) -> str:
 
 
 def zhuang_gua(lines: str, day_gan: str, day_zhi: str, month_zhi: str) -> dict:
+    if len(lines) != 6 or set(lines) - {"0", "1"}:
+        raise C.InputError(f"爻象必须是 6 位 0/1 字符串（1=阳），收到 {lines!r}")
+    if day_gan not in G.GAN:
+        raise C.InputError(f"日干必须是天干，收到 {day_gan!r}")
+    if day_zhi not in G.ZHI:
+        raise C.InputError(f"日支必须是地支，收到 {day_zhi!r}")
+    if month_zhi not in G.ZHI:
+        raise C.InputError(f"月支必须是地支，收到 {month_zhi!r}")
     g = build_gua(lines)
     lower, upper = g["下卦"], g["上卦"]
     zhis = list(NAJIA_ZHI[lower][0]) + list(NAJIA_ZHI[upper][1])
@@ -170,9 +178,22 @@ def zhuang_gua(lines: str, day_gan: str, day_zhi: str, month_zhi: str) -> dict:
     # 月卦身：以月支起初爻，数至世爻
     guashen = G.ZHI[(G.ZHI.index(month_zhi) + g["世位"] - 1) % 12]
 
+    checks = {
+        "六爻齐备": len(yaos) == 6,
+        "世应各一且不相邻": sum(1 for y in yaos if y["世应"] == "世") == 1
+                          and sum(1 for y in yaos if y["世应"] == "应") == 1
+                          and abs(g["世位"] - g["应位"]) == 3,
+        "六神自初爻顺排": all(yaos[i]["六神"] == order[(start + i) % 6] for i in range(6)),
+        "六亲不外乎五类": all(y["六亲"] in ("父母", "兄弟", "子孙", "妻财", "官鬼")
+                          for y in yaos),
+        "纳甲地支六位齐备": len(zhis) == 6,
+        "世应爻位在1–6内": 1 <= g["世位"] <= 6 and 1 <= g["应位"] <= 6,
+    }
+
     return {**g, "六爻": yaos, "伏神": fushen, "月卦身": guashen,
             "占日": day_gan + day_zhi, "占月": month_zhi,
-            "旬空": "".join(kong), "月破": yuepo or ""}
+            "旬空": "".join(kong), "月破": yuepo or "",
+            "自检": checks}
 
 
 def bian_gua(lines: str, moving: list[int]) -> str:
@@ -184,18 +205,23 @@ def bian_gua(lines: str, moving: list[int]) -> str:
     return "".join(ls)
 
 
-def meihua(y: int, m: int, d: int, hour: int, nums: list[int] | None = None) -> dict:
+def meihua(y: int, m: int, d: int, hour: int, nums: list[int] | None = None,
+           minute: int = 0, lon=None, use_tst: bool = False, tz: float = 8.0,
+           lunar: bool = False, leap: bool = False, ambiguous=None, city=None) -> dict:
     """梅花易数：年月日时起卦（或报数起卦）。nums=[上卦数, 下卦数, 动爻数]。"""
-    s = C.Solar.fromYmdHms(y, m, d, hour, 0, 0)
-    lunar = s.getLunar()
+    dt, detail = C.resolve_input_time(y, m, d, hour, minute, lunar=lunar, leap=leap,
+                                      lon=lon, tz=tz, use_tst=use_tst,
+                                      ambiguous=ambiguous, city=city)
+    s = C.Solar.fromYmdHms(dt.year, dt.month, dt.day, dt.hour, dt.minute, 0)
+    lu = s.getLunar()
     if nums:
         up_n, low_n, dong = nums[0], nums[1], nums[2]
         src = {"方式": "报数起卦", "原始数字": nums}
     else:
-        year_n = ZHI_NUM[lunar.getYearZhi()]
-        month_n = abs(lunar.getMonth())
-        day_n = lunar.getDay()
-        hour_n = ZHI_NUM[lunar.getTimeZhi()]
+        year_n = ZHI_NUM[lu.getYearZhi()]
+        month_n = abs(lu.getMonth())
+        day_n = lu.getDay()
+        hour_n = ZHI_NUM[lu.getTimeZhi()]
         up_n = (year_n + month_n + day_n) % 8
         low_n = (year_n + month_n + day_n + hour_n) % 8
         dong = (year_n + month_n + day_n + hour_n) % 6
@@ -213,7 +239,15 @@ def meihua(y: int, m: int, d: int, hour: int, nums: list[int] | None = None) -> 
     bian = build_gua(bian_lines)
     yong = lower if dong <= 3 else upper
     ti = upper if dong <= 3 else lower
+    diff = [i + 1 for i in range(6) if lines[i] != bian_lines[i]]
     return {
+        "口径声明": {
+            "起卦法": "邵康节《梅花易数》年月日时起卦：上卦＝(年支数+月+日)÷8 余数，"
+                      "下卦＝(年支数+月+日+时支数)÷8 余数，动爻＝同数÷6 余数；余 0 取满数",
+            "先天数": "乾1兑2离3震4巽5坎6艮7坤8（先天八卦序）",
+            "时间口径": "标准时（钟表时间，已还原 1986–1991 夏令时）；加 --tst 才改用真太阳时",
+        },
+        "输入与校正": detail,
         "起卦": src,
         "本卦": {"卦名": main["卦名"], "上卦": upper, "下卦": lower, "爻": lines},
         "互卦": {"卦名": hu["卦名"], "上卦": hu["上卦"], "下卦": hu["下卦"]},
@@ -223,6 +257,10 @@ def meihua(y: int, m: int, d: int, hour: int, nums: list[int] | None = None) -> 
         "用卦": {"卦": yong, "五行": BAGUA_WX[yong]},
         "体用生克": _tiyong(BAGUA_WX[ti], BAGUA_WX[yong]),
         "先天数": XIANTIAN_NUM,
+        "自检": {"本卦六爻齐备": len(lines) == 6,
+                "动爻在1–6内": 1 <= dong <= 6,
+                "变卦仅动爻改变": diff == [dong],
+                "体用卦取自上下卦": ti in (upper, lower) and yong in (upper, lower)},
     }
 
 
@@ -239,27 +277,54 @@ def _tiyong(ti_wx: str, yong_wx: str) -> str:
 
 
 if __name__ == "__main__":
+    import sys
+
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["liuyao", "meihua"])
     ap.add_argument("--lines", type=str, default=None)
     ap.add_argument("--moving", type=str, default="")
     ap.add_argument("--date", type=str, required=True)
-    ap.add_argument("--hour", type=int, default=12)
+    ap.add_argument("--hour", type=int, required=True, help="起卦钟点（0-23），必填")
+    ap.add_argument("--minute", type=int, default=0)
     ap.add_argument("--nums", type=str, default=None)
+    ap.add_argument("--lon", type=float, default=None)
+    ap.add_argument("--city", type=str, default=None)
+    ap.add_argument("--tz", type=float, default=8.0)
+    ap.add_argument("--tst", action="store_true", help="改用真太阳时（须给 --lon 或 --city）")
+    ap.add_argument("--lunar", action="store_true", help="输入为农历日期")
+    ap.add_argument("--leap", action="store_true", help="农历闰月（须配合 --lunar）")
+    ap.add_argument("--dst-ambiguous", choices=["dst", "standard"], default=None)
     a = ap.parse_args()
-    y, m, d = map(int, a.date.split("-"))
-    if a.mode == "liuyao":
-        moving = [int(x) for x in a.moving.split(",") if x.strip()]
-        s = C.Solar.fromYmdHms(y, m, d, a.hour, 0, 0)
-        ec = s.getLunar().getEightChar()
-        dg, dz = ec.getDay()[0], ec.getDay()[1]
-        mz = ec.getMonth()[1]
-        res = zhuang_gua(a.lines, dg, dz, mz)
-        if moving:
-            bl = bian_gua(a.lines, moving)
-            res["变卦"] = zhuang_gua(bl, dg, dz, mz)
-            res["动爻"] = moving
-        print(json.dumps(res, ensure_ascii=False, indent=2))
-    else:
-        nums = [int(x) for x in a.nums.split(",")] if a.nums else None
-        print(json.dumps(meihua(y, m, d, a.hour, nums), ensure_ascii=False, indent=2))
+    try:
+        y, m, d = map(int, a.date.split("-"))
+        dt, detail = C.resolve_input_time(y, m, d, a.hour, a.minute, lunar=a.lunar, leap=a.leap,
+                                          lon=a.lon, tz=a.tz, use_tst=a.tst,
+                                          ambiguous=a.dst_ambiguous, city=a.city)
+        if a.mode == "liuyao":
+            if not a.lines or len(a.lines) != 6 or set(a.lines) - {"0", "1"}:
+                ap.error("--lines 必须是 6 位 0/1 字符串（自初爻到上爻，1=阳）")
+            moving = [int(x) for x in a.moving.split(",") if x.strip()]
+            if any(x < 1 or x > 6 for x in moving):
+                ap.error("--moving 的爻位必须在 1–6 之间")
+            s = C.Solar.fromYmdHms(dt.year, dt.month, dt.day, dt.hour, dt.minute, 0)
+            ec = s.getLunar().getEightChar()
+            dg, dz = ec.getDay()[0], ec.getDay()[1]
+            mz = ec.getMonth()[1]
+            res = zhuang_gua(a.lines, dg, dz, mz)
+            res["输入与校正"] = detail
+            if moving:
+                bl = bian_gua(a.lines, moving)
+                res["变卦"] = zhuang_gua(bl, dg, dz, mz)
+                res["动爻"] = moving
+            out = res
+        else:
+            nums = [int(x) for x in a.nums.split(",")] if a.nums else None
+            if nums and len(nums) != 3:
+                ap.error("--nums 需 3 个数字：上卦数 下卦数 动爻数")
+            out = meihua(y, m, d, a.hour, nums, minute=a.minute, lon=a.lon, use_tst=a.tst,
+                         tz=a.tz, lunar=a.lunar, leap=a.leap, ambiguous=a.dst_ambiguous,
+                         city=a.city)
+    except C.InputError as e:
+        print(f"输入错误：{e}", file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(out, ensure_ascii=False, indent=2))

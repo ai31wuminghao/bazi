@@ -53,8 +53,12 @@ L1 = 经典原文（最高优先级）；L2 = 后世注疏／权威整理；L3 =
 | 级别 | 文献／工具 | 用途 | 链接 |
 |---|---|---|---|
 | L3 | `lunar_python`（寿星天文历） | 节气、八字、大运、择吉建除／黄道十二神／二十八宿／彭祖百忌 | https://github.com/6tail/lunar-python |
-| L3 | `sxtwl`（寿星万年历） | 历法交叉校验 | https://github.com/yuangu/sxtwl |
 | L3 | `pyswisseph`（Swiss Ephemeris 2.10.03） | 古典占星星历、宫位、相位 | https://github.com/astrorigin/pyswisseph |
+| L1 | 国务院办公厅《关于夏时制的通知》系列（1986–1991）、国办函〔1990〕16 号 | **中国夏令时起止规则**：1986 年 5 月 4 日 02:00 起；1987–1991 年 4 月 11 日起第一个星期日 02:00 起；1986–1991 年 9 月 11 日起第一个星期日 02:00（北京夏令时）止 | https://www.gov.cn/zhengce/zhengceku/2010-12/17/content_1368.htm |
+| L1 | IANA tzdb `asia` 文件 `Rule PRC` | 夏令时规则交叉校验（含「起止时刻为 2:00」的时区专家注释） | https://data.iana.org/time-zones/tzdb-2021b/asia |
+
+> `sxtwl`（寿星万年历）曾列为依赖用于历法交叉校验，但脚本从未 import，v1.2 起已从依赖中移除，
+> 因此**不构成已核对来源**，断语中不得引用其结论。
 
 ### 古典占星
 

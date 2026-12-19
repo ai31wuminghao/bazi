@@ -72,7 +72,28 @@ def ming_gua(year: int, gender: str) -> dict:
             "年界": "以立春换年（另有以春节／元旦换年说，须声明）"}
 
 
+def _validate_shan(name: str, s) -> str:
+    if s is None:
+        raise C.InputError(f"缺{name}：须用 --{name} 给出二十四山之一（如 乾、巽、壬、丙）")
+    if s not in SHAN24:
+        raise C.InputError(f"{name}「{s}」不是二十四山之一：{''.join(SHAN24)}")
+    return s
+
+
+def _validate_sit_face(sit, face):
+    sit = _validate_shan("sit", sit)
+    face = _validate_shan("face", face)
+    exp = SHAN24[(SHAN24.index(sit) + 12) % 24]
+    if face != exp:
+        raise C.InputError(f"坐山「{sit}」与向首「{face}」不相对：坐「{sit}」的向首应为「{exp}」")
+    return sit, face
+
+
 def bazhai(year: int, gender: str, sit: str, face: str) -> dict:
+    if year is None:
+        raise C.InputError("缺出生年份：命卦依赖年份，须用 --year 给出")
+    C.validate_gender(gender)
+    sit, face = _validate_sit_face(sit, face)
     mg = ming_gua(year, gender)
     zhai = SHAN_TO_GUA[sit]
     xi = SHAN_TO_GUA[face]
@@ -95,6 +116,10 @@ def bazhai(year: int, gender: str, sit: str, face: str) -> dict:
                      "向首吉凶": JIXIONG[YOU_NIAN[mg["命卦"]][xi]],
                      "命宅同类型": DONGXI[mg["命卦数"]] ==
                                  ("东四命" if zhai in ("坎", "震", "巽", "离") else "西四命")},
+        "自检": {"命卦与游年表自洽": mg["一致"] is True,
+                "游年八方齐备": all(len(YOU_NIAN[g]) == 8 for g in
+                                ("乾", "坤", "震", "巽", "坎", "离", "艮", "兑")),
+                "宅卦由坐山唯一确定": SHAN_TO_GUA[sit] == zhai},
     }
 
 
@@ -165,7 +190,13 @@ def shun_ni(star: int, shan: str) -> tuple[bool, str]:
 
 
 def xuankong(year: int, sit: str, face: str) -> dict:
-    yun = yun_of(year)
+    if year is None:
+        raise C.InputError("缺年份：元运依赖年份，须用 --year 给出")
+    try:
+        yun = yun_of(year)
+    except ValueError as e:
+        raise C.InputError(str(e))
+    sit, face = _validate_sit_face(sit, face)
     yun_pan = fly(yun, True)                       # 运盘一律顺飞（父母卦）
     sit_gong = SHAN_GONG[sit]
     face_gong = SHAN_GONG[face]
@@ -220,6 +251,9 @@ def xuankong(year: int, sit: str, face: str) -> dict:
                 "向首顺逆": "顺飞" if face_fwd else "逆飞"},
         "九宫盘": palaces,
         "格局": ge,
+        "自检": {"九宫运星为 1–9 不重复": sorted(yun_pan.values()) == list(range(1, 10)),
+                "山盘九星 1–9 不重复": sorted(shan_pan.values()) == list(range(1, 10)),
+                "向盘九星 1–9 不重复": sorted(xiang_pan.values()) == list(range(1, 10))},
     }
 
 
@@ -252,16 +286,26 @@ def selftest() -> dict:
 
 
 if __name__ == "__main__":
+    import sys
+
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["bazhai", "xuankong", "selftest"])
     ap.add_argument("--year", type=int)
-    ap.add_argument("--gender", default="男")
-    ap.add_argument("--sit")
-    ap.add_argument("--face")
+    ap.add_argument("--gender", choices=["男", "女"],
+                    help="性别（bazhai 必填，命卦依赖性别）")
+    ap.add_argument("--sit", help="坐山（二十四山之一）")
+    ap.add_argument("--face", help="向首（须与坐山相对）")
     a = ap.parse_args()
-    if a.mode == "selftest":
-        print(json.dumps(selftest(), ensure_ascii=False, indent=2))
-    elif a.mode == "bazhai":
-        print(json.dumps(bazhai(a.year, a.gender, a.sit, a.face), ensure_ascii=False, indent=2))
-    else:
-        print(json.dumps(xuankong(a.year, a.sit, a.face), ensure_ascii=False, indent=2))
+    try:
+        if a.mode == "selftest":
+            out = selftest()
+        elif a.mode == "bazhai":
+            if a.gender is None:
+                ap.error("bazhai 需 --gender（命卦依赖性别，男 11−s、女 4+s）")
+            out = bazhai(a.year, a.gender, a.sit, a.face)
+        else:
+            out = xuankong(a.year, a.sit, a.face)
+    except C.InputError as e:
+        print(f"输入错误：{e}", file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(out, ensure_ascii=False, indent=2))

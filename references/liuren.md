@@ -36,9 +36,10 @@
 ## 二、脚本用法
 
 ```powershell
-python pan_liuren.py 2026 12 17 10            # 旬占时为 10 点（巳时）
-python pan_liuren.py 2026 12 17 10 --lon 104.07   # 先校正真太阳时
+python pan_liuren.py 2026 12 17 10            # 标准时（钟表时间，已还原 1986–1991 夏令时）
+python pan_liuren.py 2026 12 17 10 --tst --city 成都   # 改用真太阳时（--tst 须配 --lon 或 --city）
 python pan_liuren.py 2026 12 17 10 --gui kaoyuan # 换考原系昼夜贵
+python pan_liuren.py 2023 2 15 10 --lunar --leap --city 成都   # 农历输入
 ```
 
 输出含：口径声明、月将与中气交节时刻、天地盘、四课、三传（含发用法）、天将、自检。

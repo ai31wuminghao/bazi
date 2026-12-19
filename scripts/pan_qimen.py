@@ -106,13 +106,15 @@ def sanyuan(futou_gz: str) -> str:
     return "下元"
 
 
-def build(y, m, d, h, minute=0, lon=None, method="chabu"):
-    raw = datetime(y, m, d, h, minute)
-    dt = raw
-    detail = {"原始输入": raw.strftime("%Y-%m-%d %H:%M")}
-    if lon is not None:
-        dt, dtl = C.true_solar_time(raw, lon)
-        detail["真太阳时校正"] = dtl
+def build(y, m, d, h, minute=0, lon=None, method="chabu", use_tst=False, tz=8.0,
+          lunar=False, leap=False, ambiguous=None, city=None):
+    if method != "chabu":
+        raise C.InputError(f"定局法 {method!r} 未实现：本脚本只实现了拆补法，"
+                           f"置闰法（超神接气）需另行实现，"
+                           f"请改用 --method chabu 或先自行换算局数")
+    dt, detail = C.resolve_input_time(y, m, d, h, minute, lunar=lunar, leap=leap,
+                                      lon=lon, tz=tz, use_tst=use_tst,
+                                      ambiguous=ambiguous, city=city)
 
     jq_name, jq_dt = current_jieqi(dt)
     idx = JIEQI_LIST.index(jq_name)
@@ -204,15 +206,28 @@ def build(y, m, d, h, minute=0, lon=None, method="chabu"):
             "马星": gong == ma_gong,
         })
 
+    doors = [p["八门"] for p in palaces if p.get("八门")]
+    stars = [p["九星"] for p in palaces if p.get("九星")]
+    shens = [p["八神"] for p in palaces if p.get("八神")]
+    checks = {
+        "八门八宫齐备且不重复": len(doors) == 8 and len(set(doors)) == 8,
+        "九星八宫齐备且不重复（中五宫寄坤二，不列九星）": len(stars) == 8 and len(set(stars)) == 8,
+        "八神八宫齐备且不重复": len(shens) == 8 and len(set(shens)) == 8,
+        "值符原宫=旬首六仪地盘宫": dipan.get(P) == liuyi or (P == 2 and dipan.get(5) == liuyi),
+        "地盘戊落局数宫": dipan.get(ju) == "戊",
+        "值使落宫不在中五宫": men_gong != 5,
+    }
+
     return {
         "口径声明": {
             "排盘法": "时家转盘奇门",
-            "定局法": "拆补法" if method == "chabu" else "置闰法（须另行说明超神接气置闰规则）",
+            "定局法": "拆补法（置闰法未实现，--method zhirun 会直接报错而非输出拆补盘面）",
             "阴阳遁": "冬至后至夏至前为阳遁；夏至后至冬至前为阴遁（按交节实际时刻）",
             "三元": "符头＝交节日当天或之前最近的甲/己日；子午卯酉上元、寅申巳亥中元、辰戌丑未下元",
             "中宫": "中五宫寄坤二",
             "八神": "值符、腾蛇、太阴、六合、白虎、玄武、九地、九天（白虎/勾陈、玄武/朱雀有派别差异）",
             "入墓": "奇仪入墓各派分歧大，本脚本不自动标注，须查《统宗》核对",
+            "时间口径": "标准时（钟表时间，已还原 1986–1991 夏令时）；加 --tst 才改用真太阳时",
         },
         "输入与校正": detail,
         "节气": {"名称": jq_name, "交节时刻": jq_dt.strftime("%Y-%m-%d %H:%M:%S")},
@@ -223,10 +238,13 @@ def build(y, m, d, h, minute=0, lon=None, method="chabu"):
         "值使": {"门": DOOR[P], "落宫": GONG_NAME[men_gong]},
         "九宫": palaces,
         "全局标注": {"旬空": "".join(kong), "马星": f"{ma_zhi}（{GONG_NAME[ma_gong]}）"},
+        "自检": checks,
     }
 
 
 if __name__ == "__main__":
+    import sys
+
     ap = argparse.ArgumentParser()
     ap.add_argument("year", type=int)
     ap.add_argument("month", type=int)
@@ -234,7 +252,20 @@ if __name__ == "__main__":
     ap.add_argument("hour", type=int)
     ap.add_argument("--minute", type=int, default=0)
     ap.add_argument("--lon", type=float, default=None)
-    ap.add_argument("--method", choices=["chabu", "zhirun"], default="chabu")
+    ap.add_argument("--city", type=str, default=None)
+    ap.add_argument("--tz", type=float, default=8.0)
+    ap.add_argument("--tst", action="store_true", help="改用真太阳时（须给 --lon 或 --city）")
+    ap.add_argument("--lunar", action="store_true", help="输入为农历日期")
+    ap.add_argument("--leap", action="store_true", help="农历闰月（须配合 --lunar）")
+    ap.add_argument("--dst-ambiguous", choices=["dst", "standard"], default=None)
+    ap.add_argument("--method", choices=["chabu"], default="chabu",
+                    help="定局法：仅实现拆补法；置闰法未实现")
     a = ap.parse_args()
-    print(json.dumps(build(a.year, a.month, a.day, a.hour, a.minute, a.lon, a.method),
-                     ensure_ascii=False, indent=2))
+    try:
+        out = build(a.year, a.month, a.day, a.hour, a.minute, a.lon, a.method,
+                    use_tst=a.tst, tz=a.tz, lunar=a.lunar, leap=a.leap,
+                    ambiguous=a.dst_ambiguous, city=a.city)
+    except C.InputError as e:
+        print(f"输入错误：{e}", file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(out, ensure_ascii=False, indent=2))

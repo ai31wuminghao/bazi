@@ -3,11 +3,25 @@
 技能回归自检：一次性跑完全部确定性模块的校验点。
 用法：python selftest.py [--json]
 退出码 0 表示全部通过。
+
+设计要求（对应 SKILL.md「自检」强制条款）：
+1. 每一项都必须可能为假——禁止恒真检查；
+2. 必须覆盖：历算锚点、夏令时边界（含不存在／歧义时刻）、晚子时、时区、
+   非法输入（必须报错而非静默降级）、CLI 退出码、统一「自检」字段；
+3. 依赖版本由 requirements.txt 锁定，换机器应能复现。
 """
 from __future__ import annotations
 
 import json
+import os
+import re
+import subprocess
 import sys
+from datetime import datetime
+
+SCRIPTS = os.path.dirname(os.path.abspath(__file__))
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
 
 import core_ganzhi as G
 import core_calendar as C
@@ -30,46 +44,189 @@ def check(name, cond, detail=""):
     RESULTS.append({"项": name, "通过": bool(cond), "明细": detail})
 
 
+def expect_error(name, fn, *args, **kwargs):
+    """期望调用抛 InputError；不抛或抛别的异常都算失败。"""
+    try:
+        fn(*args, **kwargs)
+    except C.InputError as e:
+        check(name, True, f"已报错：{e}")
+    except Exception as e:
+        check(name, False, f"抛出了非 InputError：{type(e).__name__}: {e}")
+    else:
+        check(name, False, "未报错（静默降级）")
+
+
+def all_true(d: dict) -> bool:
+    return bool(d) and all(v is True for v in d.values())
+
+
+def cli(name, argv, expect_exit=0, expect_json=True):
+    """跑一次 CLI：退出码与输出格式都要对。"""
+    p = subprocess.run([sys.executable] + argv, cwd=SCRIPTS,
+                       capture_output=True, text=True, encoding="utf-8")
+    ok = p.returncode == expect_exit
+    detail = f"exit={p.returncode}"
+    if ok and expect_json and expect_exit == 0:
+        try:
+            json.loads(p.stdout)
+        except Exception as e:
+            ok = False
+            detail += f"；输出非 JSON：{e}"
+    if not ok:
+        detail += f"；stderr={p.stderr.strip()[:200]}"
+    check(name, ok, detail)
+
+
 def run():
-    # ---- 基础表
+    # ================= A. 基础表 =================
     check("纳音 己巳=大林木", G.nayin("己", "巳") == "大林木")
     check("纳音 壬戌=大海水", G.nayin("壬", "戌") == "大海水")
     check("旬空 甲子=戌亥", "".join(G.xunkong("甲", "子")) == "戌亥")
     check("旬空 壬戌=子丑", "".join(G.xunkong("壬", "戌")) == "子丑")
     check("长生 甲亥=长生", G.changsheng("甲", "亥") == "长生")
     check("十神 甲见辛=正官", G.shishen("甲", "辛") == "正官")
-    check("干支奇偶校验", True, "壬戌等合法干支不再报错")
+    check("六十甲子首尾闭合", G.jiazi_at(0) == "甲子" and G.jiazi_at(59) == "癸亥"
+          and G.jiazi_index("癸", "亥") == 59)
 
-    # ---- 历算
+    # ================= B. 历算 =================
     check("JDN 1900-01-01=2415021", C.jdn(1900, 1, 1) == 2415021)
     check("日干支 1949-10-01=甲子", C.day_ganzhi(1949, 10, 1) == "甲子")
     check("日干支 2000-01-01=戊午", C.day_ganzhi(2000, 1, 1) == "戊午")
+
+    # ---- 中国夏令时：起止日必须逐年核对（国务院通知口径）
+    DST_EXPECT = {
+        1986: ("1986-05-04 02:00", "1986-09-14 01:00"),
+        1987: ("1987-04-12 02:00", "1987-09-13 01:00"),
+        1988: ("1988-04-17 02:00", "1988-09-11 01:00"),
+        1989: ("1989-04-16 02:00", "1989-09-17 01:00"),
+        1990: ("1990-04-15 02:00", "1990-09-16 01:00"),
+        1991: ("1991-04-14 02:00", "1991-09-15 01:00"),
+    }
+    for y, (s, e) in DST_EXPECT.items():
+        b = C.china_dst_bounds(y)
+        got = (b[0].strftime("%Y-%m-%d %H:%M"), b[1].strftime("%Y-%m-%d %H:%M"))
+        check(f"夏令时 {y} 起止（{s} → {e}）", got == (s, e), str(got))
+    check("夏令时 1985 年无", C.china_dst_bounds(1985) is None)
+    check("夏令时 1992 年无", C.china_dst_bounds(1992) is None)
     check("夏令时 1988-07-01 生效", C.china_dst(1988, 7, 1, 12) is True)
     check("夏令时 1992-07-01 不生效", C.china_dst(1992, 7, 1, 12) is False)
 
-    # ---- 八字
-    b = pan_bazi.build(1990, 1, 1, 12, 0, "男", lon=104.07, use_tst=True, late_zi=1)
+    # ---- 夏令时小时级边界：开始日 02:00–02:59 不存在；结束日 01:00–01:59 出现两次
+    st, _ = C.dst_status(datetime(1988, 4, 17, 1, 59))
+    check("夏令时 开始日 01:59=标准时", st == "standard", st)
+    st, _ = C.dst_status(datetime(1988, 4, 17, 2, 0))
+    check("夏令时 开始日 02:00=不存在", st == "nonexistent", st)
+    st, _ = C.dst_status(datetime(1988, 4, 17, 2, 30))
+    check("夏令时 开始日 02:30=不存在", st == "nonexistent", st)
+    st, _ = C.dst_status(datetime(1988, 4, 17, 3, 0))
+    check("夏令时 开始日 03:00=夏令时", st == "dst", st)
+    st, _ = C.dst_status(datetime(1988, 9, 11, 0, 59))
+    check("夏令时 结束日 00:59=夏令时", st == "dst", st)
+    st, _ = C.dst_status(datetime(1988, 9, 11, 1, 0))
+    check("夏令时 结束日 01:00=歧义", st == "ambiguous", st)
+    st, _ = C.dst_status(datetime(1988, 9, 11, 1, 59))
+    check("夏令时 结束日 01:59=歧义", st == "ambiguous", st)
+    st, _ = C.dst_status(datetime(1988, 9, 11, 2, 0))
+    check("夏令时 结束日 02:00=标准时", st == "standard", st)
+    d1, _ = C.resolve_dst(datetime(1988, 9, 11, 1, 30), "dst")
+    d2, _ = C.resolve_dst(datetime(1988, 9, 11, 1, 30), "standard")
+    check("夏令时 歧义时刻两种取法相差 1 小时",
+          (d2 - d1).total_seconds() == 3600, f"{d1} / {d2}")
+    expect_error("夏令时 不存在时刻必须报错",
+                 C.resolve_dst, datetime(1988, 4, 17, 2, 30))
+    expect_error("夏令时 歧义时刻未指定必须报错",
+                 C.resolve_dst, datetime(1988, 9, 11, 1, 30))
+    expect_error("夏令时 china_dst 遇歧义必须报错",
+                 C.china_dst, 1988, 9, 11, 1, 30)
+
+    # ---- 真太阳时与时区
+    t8, d8 = C.true_solar_time(datetime(1990, 1, 1, 12, 0), 104.07, 8.0)
+    t9, d9 = C.true_solar_time(datetime(1990, 1, 1, 12, 0), 104.07, 9.0)
+    check("真太阳时 成都 1990-01-01 12:00 → 10:53 前后",
+          t8.strftime("%H:%M") in ("10:52", "10:53", "10:54"), t8.strftime("%H:%M"))
+    check("真太阳时 时区参数生效（tz=9 的中央经线更东，校正更负，早 1 小时）",
+          abs((t8 - t9).total_seconds() - 3600) < 1, f"{t8} / {t9}")
+    check("真太阳时 经度 0° 可用（不被当成假值丢弃）",
+          abs(C.true_solar_time(datetime(1990, 1, 1, 12, 0), 0.0, 8.0)[1]
+              ["经度差校正(分钟)"] - (-480.0)) < 0.01)
+    expect_error("真太阳时 经度越界报错", C.true_solar_time,
+                 datetime(1990, 1, 1, 12, 0), 999.0)
+    expect_error("真太阳时 缺经度报错", C.true_solar_time,
+                 datetime(1990, 1, 1, 12, 0), None)
+    expect_error("真太阳时 时区越界报错", C.true_solar_time,
+                 datetime(1990, 1, 1, 12, 0), 104.07, 99.0)
+
+    # ---- 农历输入
+    check("农历 2023 闰二月十五 → 公历 2023-04-05",
+          C.lunar_to_solar(2023, 2, 15, leap=True).strftime("%Y-%m-%d") == "2023-04-05")
+    check("农历 2023 二月十五 → 公历 2023-03-06",
+          C.lunar_to_solar(2023, 2, 15).strftime("%Y-%m-%d") == "2023-03-06")
+    expect_error("农历 超出该月天数的日期报错", C.lunar_to_solar, 2023, 1, 30)
+    expect_error("农历 不存在的闰月报错", C.lunar_to_solar, 2024, 2, 15, True)
+    expect_error("公历 不存在的日期报错", C.validate_solar_date, 2026, 2, 30)
+    expect_error("时辰 越界报错", C.validate_clock, 24, 0)
+    expect_error("分钟 越界报错", C.validate_clock, 12, 60)
+    expect_error("性别 非法报错", C.validate_gender, "男男")
+
+    # ================= C. 八字 =================
+    b = pan_bazi.build(1990, 1, 1, 12, 0, "男", lon=104.07, use_tst=True,
+                       late_zi="next_day")
     check("八字 1990-01-01 12:00 四柱",
           [b["四柱"][k] for k in ("year", "month", "day", "time")] ==
-          ["己巳", "丙子", "丙寅", "癸巳"],
-          str(b["四柱"]))
-    b2 = pan_bazi.build(1990, 1, 1, 12, 0, "男", lon=None, use_tst=False, late_zi=1)
+          ["己巳", "丙子", "丙寅", "癸巳"], str(b["四柱"]))
+    check("八字 自检全 true", all_true(b["自检"]), str(b["自检"]))
+    b2 = pan_bazi.build(1990, 1, 1, 12, 0, "男", lon=None, use_tst=False,
+                        late_zi="next_day")
     check("八字 不校正真太阳时 时柱=甲午", b2["四柱"]["time"] == "甲午", b2["四柱"]["time"])
     check("八字 起运 1998-05-01 逆排",
           b2["大运"]["起运时刻"].startswith("1998-05-01") and b2["大运"]["方向"] == "逆排",
           b2["大运"]["起运时刻"] + " " + b2["大运"]["方向"])
+    b3 = pan_bazi.build(1990, 1, 1, 23, 30, "男", lon=None, use_tst=False,
+                        late_zi="next_day")
+    b4 = pan_bazi.build(1990, 1, 1, 23, 30, "男", lon=None, use_tst=False,
+                        late_zi="same_day")
+    check("八字 晚子时 next_day 日柱=丁卯（子初换日）", b3["四柱"]["day"] == "丁卯",
+          b3["四柱"]["day"])
+    check("八字 晚子时 same_day 日柱=丙寅（子正换日）", b4["四柱"]["day"] == "丙寅",
+          b4["四柱"]["day"])
+    check("八字 晚子时两种口径自检均通过",
+          all_true(b3["自检"]) and all_true(b4["自检"]),
+          f'{b3["自检"]} / {b4["自检"]}')
+    bz = pan_bazi.build(1990, 1, 1, 12, 0, "男", lon=0.0, use_tst=True)
+    check("八字 --lon 0 生效（不被假值丢弃）",
+          bz["输入与校正"]["真太阳时校正"]["经度"] == 0.0
+          and bz["四柱"]["time"] != b2["四柱"]["time"],
+          f'{bz["输入与校正"]["真太阳时校正"]["经度"]} / {bz["四柱"]["time"]}')
+    expect_error("八字 缺经度且未加 --no-tst 必须报错",
+                 pan_bazi.build, 1990, 1, 1, 12, 0, "男")
+    expect_error("八字 经度越界报错", pan_bazi.build,
+                 1990, 1, 1, 12, 0, "男", lon=999.0)
+    expect_error("八字 时辰越界报错", pan_bazi.build,
+                 1990, 1, 1, 25, 0, "男", lon=104.07)
+    expect_error("八字 性别非法报错", pan_bazi.build,
+                 1990, 1, 1, 12, 0, "男男", lon=104.07)
+    expect_error("八字 城市查不到报错", pan_bazi.build,
+                 1990, 1, 1, 12, 0, "男", city="不存在市")
+    check("八字 农历输入与公历输入一致",
+          pan_bazi.build(2023, 2, 15, 12, 0, "男", lon=104.07, lunar=True)["四柱"]
+          == pan_bazi.build(2023, 3, 6, 12, 0, "男", lon=104.07)["四柱"])
 
-    # ---- 紫微
+    # ================= D. 紫微 =================
     z = pan_ziwei.build(2000, 8, 16, 6, "男")
-    check("紫微 紫府镜像", z["自检"]["紫府镜像"] is True)
-    check("紫微 星系间隔", z["自检"]["星系间隔"] is True)
-    check("紫微 亮度表一致", z["自检"]["亮度表一致"] is True)
+    check("紫微 2000-08-16 06:00 自检全 true", all_true(z["自检"]), str(z["自检"]))
     z2 = pan_ziwei.build(1990, 1, 1, 12, "男")
-    check("紫微 独立起紫微算法与 iztro 一致", z2["自检"]["紫微定位一致"] is True,
-          str(z2["自检"]))
-    check("紫微 命主/身主（命宫未→武曲，年支巳→天机）",
-          z2["命主"] == "武曲" and z2["身主"] == "天机",
-          f'{z2["命主"]}/{z2["身主"]}')
+    check("紫微 1990-01-01 12:00 标准时 命宫未／土五局／命主武曲／身主天机",
+          z2["命宫"]["地支"] == "未" and z2["五行局"] == "土五局"
+          and z2["命主"] == "武曲" and z2["身主"] == "天机",
+          f'{z2["命宫"]["地支"]} {z2["五行局"]} {z2["命主"]}/{z2["身主"]}')
+    check("紫微 1990-01-01 自检全 true", all_true(z2["自检"]), str(z2["自检"]))
+    z3 = pan_ziwei.build(1990, 1, 1, 12, "男", lon=104.07, use_tst=True)
+    check("紫微 真太阳时口径与标准时不同（须显式选择）",
+          z3["命宫"]["地支"] != z2["命宫"]["地支"],
+          f'标准时{z2["命宫"]["地支"]} / 真太阳时{z3["命宫"]["地支"]}')
+    expect_error("紫微 缺时辰报错", pan_ziwei.build, 1990, 1, 1, None, "男")
+    expect_error("紫微 缺性别报错", pan_ziwei.build, 1990, 1, 1, 12, None)
+    expect_error("紫微 性别非法报错", pan_ziwei.build, 1990, 1, 1, 12, "男男")
     # 起紫微算法 5 局 × 30 日全表回归
     ZIWEI_TAB = {
         2: "丑寅寅卯卯辰辰巳巳午午未未申申酉酉戌戌亥亥子子丑丑寅寅卯卯辰",
@@ -78,8 +235,7 @@ def run():
         5: "午亥辰丑寅未子巳寅卯申丑午卯辰酉寅未辰巳戌卯申巳午亥辰酉午未",
         6: "酉午亥辰丑寅戌未子巳寅卯亥申丑午卯辰子酉寅未辰巳丑戌卯申巳午",
     }
-    ok_tab = True
-    bad = []
+    ok_tab, bad = True, []
     for ju, row in ZIWEI_TAB.items():
         for day in range(1, 31):
             got = pan_ziwei.YIN0[pan_ziwei.ziwei_index(ju, day)]
@@ -87,81 +243,110 @@ def run():
                 ok_tab = False
                 bad.append(f"{ju}局{day}日:算法{got}≠表{row[day-1]}")
     check("紫微 起紫微算法 5局×30日=150格全表一致", ok_tab, "; ".join(bad[:5]))
-    # 天府镜像公式全表
-    ok_tf = True
-    for i in range(12):
-        zi = pan_ziwei.YIN0[i]
-        tf = pan_ziwei.YIN0[pan_ziwei.tianfu_index(i)]
-        if pan_ziwei.MIRROR[zi] != tf:
-            ok_tf = False
+    ok_tf = all(pan_ziwei.MIRROR[pan_ziwei.YIN0[i]]
+                == pan_ziwei.YIN0[pan_ziwei.tianfu_index(i)] for i in range(12))
     check("紫微 天府镜像公式全表一致", ok_tf)
 
-    # ---- 六爻／梅花
+    # ================= E. 六爻／梅花 =================
     _s = C.Solar.fromYmdHms(2026, 12, 17, 10, 0, 0)
     _ec = _s.getLunar().getEightChar()
     ly = pan_liuyao.zhuang_gua("111000", _ec.getDay()[0], _ec.getDay()[1],
                                _ec.getMonth()[1])
     check("六爻 地天泰=坤宫三世 世3应6",
-          ly["卦名"] == "地天泰" and ly["八宫"] == "坤" and ly["世位"] == 3 and ly["应位"] == 6,
+          ly["卦名"] == "地天泰" and ly["八宫"] == "坤" and ly["世位"] == 3
+          and ly["应位"] == 6,
           f'{ly["卦名"]} {ly["八宫"]}宫 世{ly["世位"]}应{ly["应位"]}')
+    check("六爻 自检全 true", all_true(ly["自检"]), str(ly["自检"]))
+    expect_error("六爻 月支非法报错", pan_liuyao.zhuang_gua, "111000", "乙", "丑", "戊")
+    expect_error("六爻 爻象非法报错", pan_liuyao.zhuang_gua, "11100", "乙", "丑", "子")
     mh = pan_liuyao.meihua(2026, 12, 17, 10)
-    check("梅花 2026-12-17 巳时 本卦火天大有",
-          mh["本卦"]["卦名"] == "火天大有", mh["本卦"]["卦名"])
+    check("梅花 2026-12-17 巳时 本卦火天大有", mh["本卦"]["卦名"] == "火天大有",
+          mh["本卦"]["卦名"])
     check("梅花 互卦泽天夬", mh["互卦"]["卦名"] == "泽天夬", mh["互卦"]["卦名"])
     check("梅花 变卦火泽睽", mh["变卦"]["卦名"] == "火泽睽", mh["变卦"]["卦名"])
+    check("梅花 自检全 true", all_true(mh["自检"]), str(mh["自检"]))
 
-    # ---- 奇门
+    # ================= F. 奇门 =================
     q = pan_qimen.build(2026, 12, 17, 10)
     check("奇门 2026-12-17 10:00 阴遁7局", q["局数"] == "阴遁7局", q["局数"])
     check("奇门 值符天心乾六", q["值符"]["星"] == "天心" and q["值符"]["原宫"] == "乾六")
     check("奇门 值使开门艮八", q["值使"]["门"] == "开门" and q["值使"]["落宫"] == "艮八")
-    doors = [p["八门"] for p in q["九宫"] if p.get("八门")]
-    check("奇门 八门八宫齐备且不重复",
-          len(doors) == 8 and len(set(doors)) == 8, str(doors))
-    check("奇门 八门环形序正确（值使门落艮八→惊/开/休/生/伤/杜/景/死）",
-          [p["八门"] for p in q["九宫"]] ==
-          ["惊门", "开门", "休门", "生门", "伤门", "杜门", "景门", "死门"],
-          str([p["八门"] for p in q["九宫"]]))
-    check("奇门 时干为甲时值符随旬首宫",
-          pan_qimen.SHIGAN_KEYING.get(("戊", "戊")) == "伏吟", "十干克应表已内嵌")
+    check("奇门 自检全 true", all_true(q["自检"]), str(q["自检"]))
+    expect_error("奇门 置闰法未实现必须报错（不得输出拆补盘面）",
+                 pan_qimen.build, 2026, 12, 17, 10, 0, None, "zhirun")
 
-    # ---- 大六壬
+    # ================= G. 大六壬 =================
     lr = pan_liuren.build(2026, 12, 17, 10)
     check("六壬 日干支乙丑", lr["日干支"] == "乙丑", lr["日干支"])
     check("六壬 月将寅（功曹）", lr["月将"]["地支"] == "寅", lr["月将"])
-    check("六壬 四课自洽", lr["自检"]["四课上下神自洽"] is True)
+    check("六壬 三传未→辰→丑",
+          [lr["三传"][k] for k in ("初传", "中传", "末传")] == ["未", "辰", "丑"],
+          str(lr["三传"]))
     check("六壬 贵人为子（乙日昼贵）", lr["天将"]["贵人"] == "子", lr["天将"]["贵人"])
+    check("六壬 自检全 true", all_true(lr["自检"]), str(lr["自检"]))
 
-    # ---- 太乙
+    # ================= H. 太乙 =================
     ty = pan_taiyi.selftest()
     check("太乙 古例（丙子元辛丑年）与《古今图书集成》一致", ty["与古例一致"] is True, str(ty))
     t26 = pan_taiyi.build(2026)
-    check("太乙 2026 太岁丙午", t26["太岁"] == "丙午", t26["太岁"])
+    check("太乙 2026 太岁丙午／艮三／天目申／计神申／客目艮／主算16／客算3",
+          t26["太岁"] == "丙午" and t26["太乙"]["宫"] == "艮三"
+          and t26["天目"]["位置"] == "申" and t26["计神"]["位置"] == "申"
+          and t26["客目(始击将)"]["位置"] == "艮"
+          and t26["主算"]["算"] == 16 and t26["客算"]["算"] == 3,
+          str({k: t26[k] for k in ("太岁", "太乙", "天目", "计神", "主算", "客算")}))
+    check("太乙 自检全 true", all_true(t26["自检"]), str(t26["自检"]))
 
-    # ---- 风水
+    # ================= I. 风水 =================
     fs = pan_fengshui.selftest()
     check("玄空 九运×二十四山 旺山旺向与沈氏列表一致", fs["全部一致"] is True)
     xk = pan_fengshui.xuankong(2026, "壬", "丙")
     check("玄空 九运壬山丙向=双星到向", "双星到向" in xk["格局"], str(xk["格局"]))
-    mg = pan_fengshui.ming_gua(1990, "男")
-    check("八宅 1990 男命卦=坎", mg["命卦"] == "坎" and mg["一致"] is True, str(mg))
+    check("玄空 自检全 true", all_true(xk["自检"]), str(xk["自检"]))
+    mg = pan_fengshui.bazhai(1990, "男", "壬", "丙")
+    check("八宅 1990 男命卦=坎", mg["命卦"]["命卦"] == "坎" and mg["命卦"]["一致"] is True,
+          str(mg["命卦"]))
+    check("八宅 自检全 true", all_true(mg["自检"]), str(mg["自检"]))
+    expect_error("八宅 坐向不相对报错", pan_fengshui.bazhai, 1990, "男", "壬", "壬")
+    expect_error("八宅 缺性别报错", pan_fengshui.bazhai, 1990, None, "壬", "丙")
+    expect_error("八宅 非二十四山报错", pan_fengshui.bazhai, 1990, "男", "子子", "丙")
+    expect_error("玄空 年份超出九运表报错", pan_fengshui.xuankong, 1800, "壬", "丙")
 
-    # ---- 杂项
+    # ================= J. 杂项 =================
     cg = pan_misc.chenggu(1971, 1, 27, 0)
     check("称骨 1971 正月初一子时=四两四钱", cg["总重"] == "四两四钱", cg["总重"])
+    check("称骨 自检全 true", all_true(cg["自检"]), str(cg["自检"]))
     wy = pan_misc.wuyun(2026)
-    check("五运六气 2026 丙午 中运水太过", wy["中运"]["五运"] == "水" and
-          wy["中运"]["太过不及"] == "太过", str(wy["中运"]))
+    check("五运六气 2026 丙午 中运水太过", wy["中运"]["五运"] == "水"
+          and wy["中运"]["太过不及"] == "太过", str(wy["中运"]))
     check("五运六气 2026 司天少阴君火", wy["司天"] == "少阴君火")
-    check("五运六气 司天=三之气、在泉=终之气",
-          wy["自检"]["司天为三之气"] and wy["自检"]["在泉为终之气"])
+    check("五运六气 自检全 true", all_true(wy["自检"]), str(wy["自检"]))
     zj = pan_misc.zeji(2026, 12, 17)
-    check("择吉 2026-12-17 建除=除", zj["建除"] == "除", zj["建除"])
+    check("择吉 2026-12-17 建除=除／黄道=天德／宿=斗",
+          zj["建除"] == "除" and zj["黄道十二神"]["神"] == "天德"
+          and zj["二十八宿"]["宿"] == "斗",
+          f'{zj["建除"]} {zj["黄道十二神"]["神"]} {zj["二十八宿"]["宿"]}')
+    check("择吉 自检全 true", all_true(zj["自检"]), str(zj["自检"]))
     wg = pan_misc.wuge("山田", [3, 3], "花子", [7, 3])
     check("五格 山田花子=6/10/10/6/16",
           [wg["五格"][k] for k in ("天格", "人格", "地格", "外格", "总格")] == [6, 10, 10, 6, 16],
           str(wg["五格"]))
-    check("五格 山田花子 三才=土-水-水", wg["三才"]["配置"] == "土-水-水", wg["三才"]["配置"])
+    check("五格 山田花子 三才=土-水-水", wg["三才"]["配置"] == "土-水-水",
+          wg["三才"]["配置"])
+    wg2 = pan_misc.wuge("张", [11], "三", [3])
+    check("五格 单姓单名 张三 外格=2（旧公式会得 0）",
+          wg2["五格"]["外格"] == 2, str(wg2["五格"]))
+    wg3 = pan_misc.wuge("张", [11], "三丰", [3, 4])
+    check("五格 单姓双名 张三丰 外格=名末字+1=5",
+          wg3["五格"]["外格"] == 5, str(wg3["五格"]))
+    check("五格 自检全 true",
+          all_true(wg["自检"]) and all_true(wg2["自检"]) and all_true(wg3["自检"]),
+          f'{wg["自检"]} / {wg2["自检"]} / {wg3["自检"]}')
+    expect_error("五格 笔画数与字数不符报错", pan_misc.wuge, "张", [11, 12], "三", [3])
+    expect_error("五格 笔画非正整数报错", pan_misc.wuge, "张", [0], "三", [3])
+    expect_error("数理 非正整数报错", pan_misc.shuli, 0)
+    check("数理 自检全 true", all_true(pan_misc.shuli(61)["自检"]),
+          str(pan_misc.shuli(61)["自检"]))
 
     # ---- 姓名学 81 数理
     st = core_shuli.selftest()
@@ -174,10 +359,11 @@ def run():
           (len(core_shuli.YIBYI_DAJI), len(core_shuli.YIBYI_JI), len(core_shuli.YIBYI_BANJI),
            len(core_shuli.YIBYI_XIONG), len(core_shuli.YIBYI_DAXIONG)) == (26, 8, 17, 28, 2))
     check("81数理 豆丁版 30/2/15/33/1",
-          (len(core_shuli.DOUDING_DAJI), len(core_shuli.DOUDING_JI), len(core_shuli.DOUDING_BANJI),
-           len(core_shuli.DOUDING_XIONG), len(core_shuli.DOUDING_DAXIONG)) == (30, 2, 15, 33, 1))
+          (len(core_shuli.DOUDING_DAJI), len(core_shuli.DOUDING_JI),
+           len(core_shuli.DOUDING_BANJI), len(core_shuli.DOUDING_XIONG),
+           len(core_shuli.DOUDING_DAXIONG)) == (30, 2, 15, 33, 1))
     check("81数理 判词表 1–81 齐备", sorted(core_shuli.SHULI_TEXT) == list(range(1, 82)))
-    check("81数理 熊崎 vs 易卜 分歧 12 数", st["分歧数"] >= 12, str(st["分歧数"]))
+    check("81数理 熊崎 vs 易卜 分歧 ≥12 数", st["分歧数"] >= 12, str(st["分歧数"]))
     r61 = core_shuli.lookup(61)
     check("81数理 61=熊崎大吉／易卜半吉（分歧）",
           r61["吉凶"]["熊崎原表（主）"] == "大吉" and r61["吉凶"]["易卜流通版"] == "半吉",
@@ -187,7 +373,7 @@ def run():
     check("81数理 数理五行 15→土 / 52→木",
           core_shuli.wuxing_of(15) == "土" and core_shuli.wuxing_of(52) == "木")
 
-    # ---- 皇极经世
+    # ================= K. 皇极经世 =================
     hj = pan_huangji.selftest()
     check("皇极经世 内嵌表自检全通过", hj["全部通过"] is True,
           str([k for k, v in hj["明细"].items() if not v]))
@@ -209,30 +395,42 @@ def run():
     check("皇极经世 24节气齐备无重复",
           len({r["主节气"] for z in pan_huangji.ZHENG_GUA for r in rt[z]["六爻"]}) == 24)
     y186 = pan_huangji.yun_info(186)
-    check("皇极经世 第186运=午会姤上九（午会起运181，姤管181–186）",
+    check("皇极经世 第186运=午会姤上九",
           (y186["会"], y186["卦"], y186["爻名"]) == (7, "姤", "上九"), str(y186))
     y196 = pan_huangji.yun_info(196)
     check("皇极经世 第196运=午会鼎九四",
           (y196["会"], y196["卦"], y196["爻名"]) == (7, "鼎", "九四"), str(y196))
     check("皇极经世 第15运=子会震九三（主冬至）／第16运主小寒",
-          pan_huangji.yun_info(15)["节气"] == "冬至" and
-          pan_huangji.yun_info(16)["节气"] == "小寒")
+          pan_huangji.yun_info(15)["节气"] == "冬至"
+          and pan_huangji.yun_info(16)["节气"] == "小寒")
     check("皇极经世 开物=寅会丰九四／闭物=戌会谦九三",
-          pan_huangji.yun_info(pan_huangji.KAIWU["运"])["卦"] == "丰" and
-          pan_huangji.yun_info(pan_huangji.BIWU["运"])["卦"] == "谦")
+          pan_huangji.yun_info(pan_huangji.KAIWU["运"])["卦"] == "丰"
+          and pan_huangji.yun_info(pan_huangji.BIWU["运"])["卦"] == "谦")
+    check("皇极经世 会／运／卦自检全 true",
+          all_true(pan_huangji.hui_info(6)["自检"])
+          and all_true(pan_huangji.yun_info(186)["自检"])
+          and all_true(pan_huangji.gua_info("睽")["自检"]))
 
-    # ---- 占星
+    # ================= L. 占星 =================
     as_ = pan_astro.build(1990, 1, 1, 12, 0, 8.0, 104.07, 30.67, "P")
     sun = as_["星体"]["太阳"]
     check("占星 1990-01-01 12:00 太阳摩羯约10.5°",
-          sun["星座"] == "摩羯" and 9.5 < sun["度数"] < 11.5, f'{sun["星座"]}{sun["度数"]}')
+          sun["星座"] == "摩羯" and 9.5 < sun["度数"] < 11.5,
+          f'{sun["星座"]}{sun["度数"]}')
+    check("占星 上升双鱼22.122°／中天射手25.0626°",
+          as_["四角"]["上升"]["星座"] == "双鱼"
+          and abs(as_["四角"]["上升"]["度数"] - 22.122) < 0.01
+          and as_["四角"]["中天"]["星座"] == "射手"
+          and abs(as_["四角"]["中天"]["度数"] - 25.0626) < 0.01,
+          str(as_["四角"]))
     check("占星 昼盘（太阳在十宫）", as_["昼夜"]["盘"] == "昼盘", str(as_["昼夜"]))
     check("占星 土星摩羯得庙", as_["星体"]["土星"]["尊贵"]["庙"] is True)
     check("占星 木星巨蟹得旺", as_["星体"]["木星"]["尊贵"]["旺"] is True)
     check("占星 福点=ASC+Moon−Sun（昼盘）",
-          abs(as_["福点"]["黄经"] -
-              ((as_["四角"]["上升"]["黄经"] + as_["星体"]["月亮"]["黄经"]
-                - as_["星体"]["太阳"]["黄经"]) % 360)) < 0.01)
+          abs(as_["福点"]["黄经"]
+              - ((as_["四角"]["上升"]["黄经"] + as_["星体"]["月亮"]["黄经"]
+                  - as_["星体"]["太阳"]["黄经"]) % 360)) < 0.01)
+    check("占星 自检全 true", all_true(as_["自检"]), str(as_["自检"]))
     ast = pan_astro.selftest()
     check("占星 界表自检全通过", ast["全部通过"] is True,
           str([k for k, v in ast["明细"].items() if not v]))
@@ -252,8 +450,86 @@ def run():
     check("占星 尊贵分含界（庙5旺4三分3界2面相1）",
           as_["星体"]["土星"]["尊贵"]["尊贵分"] == 5, str(as_["星体"]["土星"]["尊贵"]))
     check("占星 埃及界与托勒密界不可混用",
-          pan_astro.BOUNDS_PTOLEMY != pan_astro.BOUNDS_EGYPTIAN and
-          pan_astro.bounds("金牛", 24.0, "ptolemy") == "土星")
+          pan_astro.BOUNDS_PTOLEMY != pan_astro.BOUNDS_EGYPTIAN
+          and pan_astro.bounds("金牛", 24.0, "ptolemy") == "土星")
+    expect_error("占星 缺经度报错", pan_astro.build, 1990, 1, 1, 12, 0, 8.0, None, 30.67)
+    expect_error("占星 缺纬度报错", pan_astro.build, 1990, 1, 1, 12, 0, 8.0, 104.07, None)
+    expect_error("占星 纬度越界报错", pan_astro.build, 1990, 1, 1, 12, 0, 8.0, 104.07, 99.0)
+    expect_error("占星 时区越界报错", pan_astro.build, 1990, 1, 1, 12, 0, 99.0, 104.07, 30.67)
+    # 夏令时对占星的影响：1988-07-01 12:00 钟表 = 11:00 标准时 = 世界时 03:00
+    a_dst = pan_astro.build(1988, 7, 1, 12, 0, 8.0, 104.07, 30.67, "P")
+    a_win = pan_astro.build(1988, 1, 15, 12, 0, 8.0, 104.07, 30.67, "P")
+    check("占星 夏令时还原：1988-07-01 12:00 钟表 → 世界时 03:00",
+          a_dst["输入"]["世界时"].startswith("1988-07-01 03:00"), a_dst["输入"]["世界时"])
+    check("占星 无夏令时：1988-01-15 12:00 钟表 → 世界时 04:00",
+          a_win["输入"]["世界时"].startswith("1988-01-15 04:00"), a_win["输入"]["世界时"])
+
+    # ================= M. 统一性 =================
+    outputs = {
+        "八字": b, "紫微": z2, "六爻": ly, "梅花": mh, "奇门": q, "六壬": lr,
+        "太乙": t26, "玄空": xk, "八宅": mg, "称骨": cg, "五运六气": wy, "择吉": zj,
+        "五格": wg, "数理": pan_misc.shuli(61), "占星": as_,
+        "皇极经世(会)": pan_huangji.hui_info(6), "皇极经世(运)": y186,
+    }
+    missing = [k for k, v in outputs.items() if "自检" not in v]
+    check("全部脚本输出均含「自检」字段", not missing, f"缺：{missing}")
+    not_true = {k: v["自检"] for k, v in outputs.items()
+                if "自检" in v and not all_true(v["自检"])}
+    check("全部脚本自检项均为 true", not not_true, str(not_true))
+
+    # 静态审计：禁止在「自检」字面量里硬编码 True
+    hard = []
+    for fn in sorted(os.listdir(SCRIPTS)):
+        if not fn.startswith("pan_") or not fn.endswith(".py"):
+            continue
+        src = open(os.path.join(SCRIPTS, fn), encoding="utf-8").read()
+        for m in re.finditer(r'"自检"\s*:\s*\{(.*?)\n\s{4,}\}', src, re.S):
+            if re.search(r':\s*True\s*[,}]', m.group(1)):
+                hard.append(fn)
+    check("自检字段内无硬编码 True（恒真检查）", not hard, f"命中：{hard}")
+
+    # ================= N. CLI 冒烟 =================
+    cli("CLI 八字 正常出盘", ["pan_bazi.py", "1990", "1", "1", "12", "0", "男",
+                              "--city", "成都"])
+    cli("CLI 八字 缺经度退出码2", ["pan_bazi.py", "1990", "1", "1", "12", "0", "男"],
+        expect_exit=2, expect_json=False)
+    cli("CLI 八字 经度越界退出码2", ["pan_bazi.py", "1990", "1", "1", "12", "0", "男",
+                                    "--lon", "999"], expect_exit=2, expect_json=False)
+    cli("CLI 紫微 正常出盘", ["pan_ziwei.py", "--date", "1990-01-01", "--hour", "12",
+                              "--gender", "男"])
+    cli("CLI 紫微 缺时辰退出码2", ["pan_ziwei.py", "--date", "1990-01-01",
+                                  "--gender", "男"], expect_exit=2, expect_json=False)
+    cli("CLI 紫微 缺性别退出码2", ["pan_ziwei.py", "--date", "1990-01-01",
+                                  "--hour", "12"], expect_exit=2, expect_json=False)
+    cli("CLI 六爻 正常出盘", ["pan_liuyao.py", "liuyao", "--date", "2026-12-17",
+                              "--hour", "10", "--lines", "111000"])
+    cli("CLI 梅花 正常出盘", ["pan_liuyao.py", "meihua", "--date", "2026-12-17",
+                              "--hour", "10"])
+    cli("CLI 奇门 正常出盘", ["pan_qimen.py", "2026", "12", "17", "10"])
+    cli("CLI 奇门 置闰法退出码2", ["pan_qimen.py", "2026", "12", "17", "10",
+                                   "--method", "zhirun"], expect_exit=2, expect_json=False)
+    cli("CLI 六壬 正常出盘", ["pan_liuren.py", "2026", "12", "17", "10"])
+    cli("CLI 太乙 正常出盘", ["pan_taiyi.py", "2026"])
+    cli("CLI 风水 八宅", ["pan_fengshui.py", "bazhai", "--year", "1990",
+                          "--gender", "男", "--sit", "壬", "--face", "丙"])
+    cli("CLI 风水 缺性别退出码2", ["pan_fengshui.py", "bazhai", "--year", "1990",
+                                   "--sit", "壬", "--face", "丙"],
+        expect_exit=2, expect_json=False)
+    cli("CLI 风水 玄空", ["pan_fengshui.py", "xuankong", "--year", "2026",
+                          "--sit", "壬", "--face", "丙"])
+    cli("CLI 杂项 称骨", ["pan_misc.py", "chenggu", "1971", "1", "27", "0"])
+    cli("CLI 杂项 五运六气", ["pan_misc.py", "wuyun", "2026"])
+    cli("CLI 杂项 择吉", ["pan_misc.py", "zeji", "2026", "12", "17"])
+    cli("CLI 杂项 五格（正确格式）", ["pan_misc.py", "wuge", "张", "11", "三丰", "3,4"])
+    cli("CLI 杂项 五格（多余参数必须报错）",
+        ["pan_misc.py", "wuge", "张", "11", "三", "3", "丰", "4"],
+        expect_exit=2, expect_json=False)
+    cli("CLI 杂项 数理", ["pan_misc.py", "shuli", "61"])
+    cli("CLI 占星 正常出盘", ["pan_astro.py", "1990", "1", "1", "12",
+                              "--tz", "8", "--lon", "104.07", "--lat", "30.67"])
+    cli("CLI 占星 缺经纬度退出码2", ["pan_astro.py", "1990", "1", "1", "12"],
+        expect_exit=2, expect_json=False)
+    cli("CLI 皇极经世", ["pan_huangji.py", "info"])
 
 
 if __name__ == "__main__":

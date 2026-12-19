@@ -13,6 +13,7 @@ Thumbs.db
 desktop.ini
 
 # 排盘落盘产物（个案数据，不入库）
+case_*/
 bazi_*/
 zw_*/
 yao_*/

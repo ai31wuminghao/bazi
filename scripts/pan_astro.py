@@ -192,15 +192,17 @@ def selftest() -> dict:
     return {"全部通过": all(ok.values()), "明细": ok}
 
 
-def build(y, m, d, h, minute=0, tz=8.0, lon=104.07, lat=30.67, hsys="P",
-          true_node=False, bounds_kind="ptolemy") -> dict:
+def build(y, m, d, h, minute=0, tz=8.0, lon=None, lat=None, hsys="P",
+          true_node=False, bounds_kind="ptolemy", ambiguous=None) -> dict:
+    """返回完整星盘 dict。经纬度、时区必填，缺一律抛 InputError（禁止默认成都）。"""
+    C.validate_solar_date(y, m, d)
+    C.validate_clock(h, minute)
+    lon = C.validate_lon(lon)
+    lat = C.validate_lat(lat)
+    tz = C.validate_tz(tz)
     raw = datetime(y, m, d, h, minute)
-    # 夏令时还原 + 真太阳时（可选）
-    dt_local = raw
-    dst_applied = False
-    if C.china_dst(raw.year, raw.month, raw.day, raw.hour):
-        dt_local = raw - timedelta(hours=1)
-        dst_applied = True
+    # 夏令时还原：占星一律用标准时，不做真太阳时（黄经由 UT 直接计算）
+    dt_local, dst_detail = C.resolve_dst(raw, ambiguous)
     ut = dt_local - timedelta(hours=tz)
     jd = swe.julday(ut.year, ut.month, ut.day,
                     ut.hour + ut.minute / 60 + ut.second / 3600)
@@ -296,10 +298,11 @@ def build(y, m, d, h, minute=0, tz=8.0, lon=104.07, lat=30.67, hsys="P",
             "昼夜": "太阳在七至十二宫（地平线上）为昼盘；三分主星依昼夜取用",
             "福点": "昼盘 ASC+Moon−Sun；夜盘 ASC+Sun−Moon",
             "相位": "合8°、冲8°、刑7°、拱7°、六合5°、梅花3°、半刑2°、补八分2°、半六合2°（古典容许度，各家不同）",
-            "时区": f"UTC+{tz}；夏令时{'已还原' if dst_applied else '无'}",
+            "时区": f"UTC+{tz}；夏令时还原：{dst_detail.get('夏令时', '无')}",
             "未实现": "行星时、希腊点全表（仅福点）、推运与行运、恒星黄道、阿拉伯占星（仅部分 Lots）、印度占星",
         },
         "输入": {"原始": raw.strftime("%Y-%m-%d %H:%M"), "经度": lon, "纬度": lat,
+                "夏令时还原": dst_detail,
                 "世界时": ut.strftime("%Y-%m-%d %H:%M:%S"), "儒略日": round(jd, 6)},
         "宫位": [{"宫": i + 1, "宫头": round(cusps[i], 4),
                  "星座": _sign(cusps[i])[0], "度数": round(_sign(cusps[i])[1], 4)}
@@ -313,6 +316,17 @@ def build(y, m, d, h, minute=0, tz=8.0, lon=104.07, lat=30.67, hsys="P",
         "星体": bodies,
         "福点": {"黄经": round(fortune, 4), "星座": f_sign, "度数": round(f_deg, 4)},
         "相位": aspects,
+        "自检": {
+            "十二宫头齐备": len(cusps) == 12,
+            "宫头星座度数自洽": all(abs(c - (SIGNS.index(_sign(c)[0]) * 30 + _sign(c)[1])) < 1e-6
+                                for c in cusps),
+            "上升=第一宫头": abs(cusps[0] - asc) < 1e-6,
+            "中天=第十宫头": abs(cusps[9] - mc) < 1e-6,
+            "星体黄经在0–360内": all(0 <= v[0] < 360 for v in raw_pos.values()),
+            "昼夜判定与太阳宫位一致": day == (sun_house >= 7),
+            "界主只归五曜": all(p in ("木星", "金星", "水星", "火星", "土星")
+                            for s in SIGNS for p, _ in BOUNDS_PTOLEMY[s] + BOUNDS_EGYPTIAN[s]),
+        },
     }
 
 
@@ -332,13 +346,18 @@ if __name__ == "__main__":
     ap.add_argument("day", type=int)
     ap.add_argument("hour", type=int)
     ap.add_argument("--minute", type=int, default=0)
-    ap.add_argument("--tz", type=float, default=8.0)
-    ap.add_argument("--lon", type=float, default=104.07)
-    ap.add_argument("--lat", type=float, default=30.67)
+    ap.add_argument("--tz", type=float, required=True, help="时区偏移（东八区为 8），必填")
+    ap.add_argument("--lon", type=float, required=True, help="出生地经度（东经为正），必填")
+    ap.add_argument("--lat", type=float, required=True, help="出生地纬度（北纬为正），必填")
     ap.add_argument("--hsys", default="P", choices=list(HSYS_NAME))
     ap.add_argument("--bounds", default="ptolemy", choices=list(BOUNDS))
     ap.add_argument("--true-node", action="store_true")
+    ap.add_argument("--dst-ambiguous", choices=["dst", "standard"], default=None)
     a = ap.parse_args()
-    print(json.dumps(build(a.year, a.month, a.day, a.hour, a.minute, a.tz,
-                           a.lon, a.lat, a.hsys, a.true_node, a.bounds),
-                     ensure_ascii=False, indent=2))
+    try:
+        out = build(a.year, a.month, a.day, a.hour, a.minute, a.tz,
+                    a.lon, a.lat, a.hsys, a.true_node, a.bounds, a.dst_ambiguous)
+    except C.InputError as e:
+        print(f"输入错误：{e}", file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(out, ensure_ascii=False, indent=2))

@@ -14,6 +14,7 @@ import json
 from datetime import datetime
 
 import core_calendar as C
+import core_ganzhi as G
 import core_shuli as S
 
 # ---------------- 称骨 ----------------
@@ -119,13 +120,12 @@ def _ge_name(v: int) -> str:
     return f"{_CN_NUM[liang]}两{_CN_NUM[qian]}"
 
 
-def chenggu(y, m, d, h, minute=0, lon=None) -> dict:
-    raw = datetime(y, m, d, h, minute)
-    dt = raw
-    detail = {"原始输入": raw.strftime("%Y-%m-%d %H:%M")}
-    if lon is not None:
-        dt, dtl = C.true_solar_time(raw, lon)
-        detail["真太阳时校正"] = dtl
+def chenggu(y, m, d, h, minute=0, lon=None, use_tst=False, tz=8.0,
+            lunar=False, leap=False, ambiguous=None, city=None) -> dict:
+    """袁天罡称骨。默认标准时（仅还原夏令时）；use_tst=True 才用真太阳时。"""
+    dt, detail = C.resolve_input_time(y, m, d, h, minute, lunar=lunar, leap=leap,
+                                      lon=lon, tz=tz, use_tst=use_tst,
+                                      ambiguous=ambiguous, city=city)
     l = C.Solar.fromYmdHms(dt.year, dt.month, dt.day, dt.hour, dt.minute, 0).getLunar()
     ec = l.getEightChar()
     nian_gz = l.getYearInGanZhi()          # 称骨以农历正月初一换年（非立春）
@@ -140,9 +140,10 @@ def chenggu(y, m, d, h, minute=0, lon=None) -> dict:
     key = _ge_name(total)
     return {
         "口径声明": {
-            "历法": "以农历年（立春换年? 称骨以农历正月初一为界）、农历月、农历日、时辰计",
+            "历法": "以农历年、农历月、农历日、时辰计",
             "年界": "称骨以农历正月初一换年（非立春）",
             "闰月": "闰月按同月骨重计（各家有异）",
+            "时间口径": "标准时（钟表时间，已还原 1986–1991 夏令时）；加 --tst 才改用真太阳时",
             "来源": "袁天罡称骨算命法通行表（年 60 干支、月 12、日 30、时 12）",
         },
         "输入与校正": detail,
@@ -151,8 +152,11 @@ def chenggu(y, m, d, h, minute=0, lon=None) -> dict:
         "骨重": {"年": _fmt(a), "月": _fmt(b), "日": _fmt(c), "时": _fmt(e)},
         "总重": _fmt(total),
         "称骨歌": {"格": key, "歌": CHENGGU_GE.get(key, "超出称骨歌范围（二两二至七两一）")},
-        "自检": {"年骨重与年份表一致": True,
-                "总和": f"{_fmt(a)}+{_fmt(b)}+{_fmt(c)}+{_fmt(e)}={_fmt(total)}"},
+        "自检": {"农历月日在表范围内": 1 <= yue <= 12 and 1 <= ri <= 30,
+                "时辰与钟点一致": shi_zhi == G.ZHI[C.shichen_index(dt)],
+                "总重在称骨歌范围内(二两二至七两一)": 22 <= total <= 71,
+                "总重=四段之和": total == NIAN_GUZHONG[nian_gz] + YUE_GUZHONG[yue]
+                                + RI_GUZHONG[ri] + SHI_GUZHONG[shi_zhi]},
     }
 
 
@@ -225,8 +229,17 @@ def wuyun(year: int) -> dict:
 
 
 # ---------------- 择吉 ----------------
+JIANCHU12 = ["建", "除", "满", "平", "定", "执", "破", "危", "成", "收", "开", "闭"]
+HUANGDAO12 = ["青龙", "明堂", "天刑", "朱雀", "金匮", "天德",
+              "白虎", "玉堂", "天牢", "玄武", "司命", "勾陈"]
+
+
 def zeji(y, m, d) -> dict:
+    C.validate_solar_date(y, m, d)
     l = C.Solar.fromYmdHms(y, m, d, 12, 0, 0).getLunar()
+    jianchu = l.getZhiXing()
+    tianshen = l.getDayTianShen()
+    ts_type = l.getDayTianShenType()
     return {
         "口径声明": {
             "十二建除": "建除满平定执破危成收开闭，从月建上起建，交节叠两值日",
@@ -238,24 +251,44 @@ def zeji(y, m, d) -> dict:
         "农历": f"{l.getYearInGanZhi()}年 {l.getMonthInChinese()}月{l.getDayInChinese()}",
         "干支": {"年": l.getYearInGanZhi(), "月": l.getMonthInGanZhi(),
                 "日": l.getDayInGanZhi()},
-        "建除": l.getZhiXing(),
-        "黄道十二神": {"神": l.getDayTianShen(), "类型": l.getDayTianShenType()},
+        "建除": jianchu,
+        "黄道十二神": {"神": tianshen, "类型": ts_type},
         "二十八宿": {"宿": l.getXiu(), "七曜": l.getXiuLuck()},
         "彭祖百忌": {"天干": l.getPengZuGan(), "地支": l.getPengZuZhi()},
         "宜": l.getDayYi(),
         "忌": l.getDayJi(),
+        "自检": {"建除在十二值日内": jianchu in JIANCHU12,
+                "黄道神在十二神内": tianshen in HUANGDAO12,
+                "黄道类型与口诀一致": (ts_type == "黄道") ==
+                                  (jianchu in ("除", "危", "定", "执", "成", "开")),
+                "日干支与儒略日一致": l.getDayInGanZhi() == C.day_ganzhi(y, m, d)},
     }
 
 
 # ---------------- 五格剖象 ----------------
 def wuge(xing: str, xing_bh: list[int], ming: str, ming_bh: list[int]) -> dict:
     """五格剖象（熊崎健翁系，1930 年代经台湾、香港传入中国）。"""
-    assert len(xing_bh) == len(xing) and len(ming_bh) == len(ming)
+    if len(xing_bh) != len(xing) or len(ming_bh) != len(ming):
+        raise C.InputError(f"笔画数与字数不符：姓「{xing}」{len(xing)} 字给了 {len(xing_bh)} 个笔画，"
+                           f"名「{ming}」{len(ming)} 字给了 {len(ming_bh)} 个笔画")
+    if not xing or not ming:
+        raise C.InputError("姓与名都不能为空")
+    if any(v <= 0 for v in list(xing_bh) + list(ming_bh)):
+        raise C.InputError("笔画数必须为正整数")
     tiange = sum(xing_bh) + (1 if len(xing_bh) == 1 else 0)
     renge = xing_bh[-1] + ming_bh[0]
     dige = sum(ming_bh) + (1 if len(ming_bh) == 1 else 0)
     zongge = sum(xing_bh) + sum(ming_bh)
-    waige = zongge - renge
+    waige = tiange + dige - renge
+    # 外格的独立推导（通行口径：姓首字＋名末字，单姓／单名各补 1，单姓单名得 2）
+    if len(xing_bh) == 1 and len(ming_bh) == 1:
+        exp_waige = 2
+    elif len(xing_bh) == 1:
+        exp_waige = ming_bh[-1] + 1
+    elif len(ming_bh) == 1:
+        exp_waige = xing_bh[0] + 1
+    else:
+        exp_waige = xing_bh[0] + ming_bh[-1]
     _wx = {1: "木", 2: "木", 3: "火", 4: "火", 5: "土", 6: "土", 7: "金", 8: "金",
            9: "水", 0: "水"}
     ge = {"天格": tiange, "人格": renge, "地格": dige, "外格": waige, "总格": zongge}
@@ -264,7 +297,9 @@ def wuge(xing: str, xing_bh: list[int], ming: str, ming_bh: list[int]) -> dict:
             "流派": "五格剖象为日本熊崎健翁所创，1930 年代经台湾（白玉光／白惠文）与香港传入中国",
             "笔画": "以《康熙字典》繁体（旧字体）笔画为准，脚本须由调用方提供笔画数；"
                     "另有按新字体计笔画之流派，五格数值会变，须声明",
-            "计算": "天格＝姓笔画和（单姓+1）；人格＝姓末字+名首字；地格＝名笔画和（单名+1）；外格＝总格−人格；总格＝全部笔画和",
+            "计算": "天格＝姓笔画和（单姓+1）；人格＝姓末字+名首字；地格＝名笔画和（单名+1）；"
+                    "外格＝天格＋地格−人格（＝姓首字＋名末字，单姓／单名各补 1，单姓单名为 2）；"
+                    "总格＝全部笔画和",
             "三才": "天格／人格／地格尾数定五行：1、2 木，3、4 火，5、6 土，7、8 金，9、0 水",
             "81数理": "吉凶分级以熊崎健翁原表为主（大吉27／吉8／中吉15／凶31）；"
                       "易卜版（大吉26／吉8／半吉17／凶28／大凶2）与豆丁版（大吉30／吉2／半吉15／凶33／大凶1）"
@@ -277,13 +312,19 @@ def wuge(xing: str, xing_bh: list[int], ming: str, ming_bh: list[int]) -> dict:
         "三才": {"配置": f"{_wx[tiange % 10]}-{_wx[renge % 10]}-{_wx[dige % 10]}",
                 "天格": _wx[tiange % 10], "人格": _wx[renge % 10], "地格": _wx[dige % 10]},
         "数理": {k: S.lookup(v) for k, v in ge.items()},
-        "自检": {"天格+地格=人格+外格": tiange + dige == renge + waige,
-                "外格=总格−人格": waige == zongge - renge},
+        "自检": {"外格=姓首字+名末字(单姓单名补2)": waige == exp_waige,
+                "总格=姓笔画和+名笔画和": zongge == sum(xing_bh) + sum(ming_bh),
+                "人格=姓末字+名首字": renge == xing_bh[-1] + ming_bh[0],
+                "天格=姓和(单姓+1)": tiange == sum(xing_bh) + (1 if len(xing_bh) == 1 else 0),
+                "地格=名和(单名+1)": dige == sum(ming_bh) + (1 if len(ming_bh) == 1 else 0),
+                "五格皆为正": all(v > 0 for v in ge.values())},
     }
 
 
 def shuli(n: int) -> dict:
     """单查一个数理（可超过 81，自动减 80 循环）。"""
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise C.InputError(f"数理必须是正整数，收到 {n!r}")
     r = S.lookup(n)
     r["口径声明"] = {
         "主表": "熊崎健翁原表（4 级：大吉 27／吉 8／中吉 15／凶 31）",
@@ -291,6 +332,10 @@ def shuli(n: int) -> dict:
         "判词": "中文流通版四字诀，不作为分级依据",
         "超81": "减 80 循环；另有「减 81」流派，须声明",
     }
+    r["自检"] = {"查表数在1–81内": 1 <= r["查表数"] <= 81,
+                "超81按减80循环": r["查表数"] == (n - 1) % 80 + 1,
+                "三套分级皆已给出": all(k in r["吉凶"] for k in
+                                  ("熊崎原表（主）", "易卜流通版", "豆丁流通版"))}
     return r
 
 
@@ -305,28 +350,53 @@ def shuli_diff() -> dict:
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
+    import sys
+
+    ap = argparse.ArgumentParser(
+        epilog="五格用法：python pan_misc.py wuge <姓> <姓各字笔画,逗号分隔> <名> <名各字笔画,逗号分隔>\n"
+               "例：python pan_misc.py wuge 张 11 三丰 3,4")
     ap.add_argument("mode", choices=["chenggu", "wuyun", "zeji", "wuge", "shuli",
                                      "shuli-diff", "shuli-selftest"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--lon", type=float, default=None)
+    ap.add_argument("--city", type=str, default=None)
+    ap.add_argument("--tz", type=float, default=8.0)
+    ap.add_argument("--tst", action="store_true", help="改用真太阳时（须给 --lon 或 --city）")
+    ap.add_argument("--lunar", action="store_true", help="输入为农历日期")
+    ap.add_argument("--leap", action="store_true", help="农历闰月（须配合 --lunar）")
+    ap.add_argument("--dst-ambiguous", choices=["dst", "standard"], default=None)
     a = ap.parse_args()
-    if a.mode == "chenggu":
-        y, m, d, h = (int(x) for x in a.args[:4])
-        mi = int(a.args[4]) if len(a.args) > 4 else 0
-        print(json.dumps(chenggu(y, m, d, h, mi, a.lon), ensure_ascii=False, indent=2))
-    elif a.mode == "wuyun":
-        print(json.dumps(wuyun(int(a.args[0])), ensure_ascii=False, indent=2))
-    elif a.mode == "zeji":
-        y, m, d = (int(x) for x in a.args[:3])
-        print(json.dumps(zeji(y, m, d), ensure_ascii=False, indent=2))
-    elif a.mode == "shuli":
-        print(json.dumps(shuli(int(a.args[0])), ensure_ascii=False, indent=2))
-    elif a.mode == "shuli-diff":
-        print(json.dumps(shuli_diff(), ensure_ascii=False, indent=2))
-    elif a.mode == "shuli-selftest":
-        print(json.dumps(S.selftest(), ensure_ascii=False, indent=2))
-    else:
-        xing, xb, ming, mb = a.args[0], [int(x) for x in a.args[1].split(",")], \
-            a.args[2], [int(x) for x in a.args[3].split(",")]
-        print(json.dumps(wuge(xing, xb, ming, mb), ensure_ascii=False, indent=2))
+    try:
+        if a.mode == "chenggu":
+            if len(a.args) < 4:
+                ap.error("chenggu 需 年 月 日 时 [分]")
+            y, m, d, h = (int(x) for x in a.args[:4])
+            mi = int(a.args[4]) if len(a.args) > 4 else 0
+            out = chenggu(y, m, d, h, mi, a.lon, use_tst=a.tst, tz=a.tz,
+                          lunar=a.lunar, leap=a.leap, ambiguous=a.dst_ambiguous, city=a.city)
+        elif a.mode == "wuyun":
+            out = wuyun(int(a.args[0]))
+        elif a.mode == "zeji":
+            y, m, d = (int(x) for x in a.args[:3])
+            out = zeji(y, m, d)
+        elif a.mode == "shuli":
+            out = shuli(int(a.args[0]))
+        elif a.mode == "shuli-diff":
+            out = shuli_diff()
+        elif a.mode == "shuli-selftest":
+            out = S.selftest()
+        else:
+            if len(a.args) != 4:
+                ap.error(f"wuge 恰好需要 4 个参数：<姓> <姓各字笔画,逗号分隔> <名> <名各字笔画,逗号分隔>；"
+                         f"当前收到 {len(a.args)} 个。多字名请把笔画合并写在一个参数里，"
+                         f"例：wuge 张 11 三丰 3,4")
+            try:
+                xb = [int(x) for x in a.args[1].split(",")]
+                mb = [int(x) for x in a.args[3].split(",")]
+            except ValueError:
+                ap.error("笔画参数必须是数字，多个字用英文逗号分隔，例：wuge 张 11 三丰 3,4")
+            out = wuge(a.args[0], xb, a.args[2], mb)
+    except C.InputError as e:
+        print(f"输入错误：{e}", file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(out, ensure_ascii=False, indent=2))
