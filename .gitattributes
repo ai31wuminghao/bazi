@@ -1,0 +1,13 @@
+# 统一 LF 行尾：data/ 数据表必须能在任何平台逐字节复现
+# （scripts/check_tables.py 会重新导出并与 data/ 逐字节比对，含行尾与 BOM）
+* text=auto eol=lf
+
+*.csv  text eol=lf
+*.json text eol=lf
+*.py   text eol=lf
+*.md   text eol=lf
+*.txt  text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.cfg  text eol=lf

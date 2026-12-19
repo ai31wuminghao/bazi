@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 
+import core_calendar as C
 import core_ganzhi as G
 
 # 太乙九宫：乾1 离2 艮3 震4 中5 兑6 坤7 坎8 巽9
@@ -135,6 +136,10 @@ def _yinyang_he(gong: int, tm: str, zhu_suan: int, ke_suan: int) -> dict:
 
 
 def build(year: int, base: int = 10153917, yang: bool = True) -> dict:
+    if isinstance(year, bool) or not isinstance(year, int) or not 1 <= year <= 9999:
+        raise C.InputError(f"年份须为 1–9999 的整数，收到 {year!r}")
+    if isinstance(base, bool) or not isinstance(base, int) or base <= 0:
+        raise C.InputError(f"积年基数须为正整数，收到 {base!r}")
     ji = jinian(year, base)
     zhouji_yu = ji % 360
     if zhouji_yu == 0:
@@ -214,15 +219,24 @@ def selftest() -> dict:
     km = kemu(js, tm)
     zhu = zhuke_suan(tm, gong)
     ke = zhuke_suan(km, gong)
-    ok = (gong == 1 and tm == "丑" and js == "丑" and km == "艮"
-          and zhu["算"] == 32 and zhu["大将宫"] == 2
-          and ke["算"] == 31 and ke["大将宫"] == 1)
+    checks = {
+        "太乙在一宫": gong == 1,
+        "天目阳德（丑）": tm == "丑",
+        "计神丑": js == "丑",
+        "客目和德（艮）": km == "艮",
+        "主算32→主大将二宫": zhu["算"] == 32 and zhu["大将宫"] == 2,
+        "客算31→客大将一宫": ke["算"] == 31 and ke["大将宫"] == 1,
+    }
+    ok = all(checks.values())
     return {"古例": "丙子元辛丑年（入局 26）", "太乙宫": GONG_NAME[gong], "天目": tm,
             "计神": js, "客目": km, "主算": zhu["算"], "主大将宫": zhu["大将宫"],
-            "客算": ke["算"], "客大将宫": ke["大将宫"], "与古例一致": ok}
+            "客算": ke["算"], "客大将宫": ke["大将宫"], "与古例一致": ok,
+            "自检": checks}
 
 
 if __name__ == "__main__":
+    import sys
+
     import core_io
     core_io.use_utf8_stdout()
 
@@ -232,7 +246,17 @@ if __name__ == "__main__":
     ap.add_argument("--yin", action="store_true", help="按阴遁排（岁计一般用阳遁）")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
-    if a.selftest or a.year is None:
-        print(json.dumps(selftest(), ensure_ascii=False, indent=2))
-    else:
-        print(json.dumps(build(a.year, a.base, not a.yin), ensure_ascii=False, indent=2))
+
+    if a.selftest and a.year is not None:
+        ap.error("--selftest 与年份不能同时给：自检只跑古例，不排该年")
+    if not a.selftest and a.year is None:
+        ap.error("缺年份：须给公元年份（如 2026），或用 --selftest 跑古例自检")
+    if a.selftest and (a.yin or a.base != 10153917):
+        ap.error("--selftest 不接受 --yin／--base（古例固定为阳遁、默认积年基数）")
+
+    try:
+        out = selftest() if a.selftest else build(a.year, a.base, not a.yin)
+    except C.InputError as e:
+        print(f"输入错误：{e}", file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(out, ensure_ascii=False, indent=2))

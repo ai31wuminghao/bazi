@@ -266,5 +266,5 @@ def selftest() -> dict:
     d = diff_table()
     ok["分级分歧数=12（熊崎 vs 易卜，中吉≡半吉）"] = len(diff_kumazaki_yibyi()) == 12
     ok["三套分级分歧数"] = len(d) > 12
-    return {"全部通过": all(ok.values()), "明细": ok, "分歧数": len(d),
+    return {"自检": ok, "全部通过": all(ok.values()), "分歧数": len(d),
             "熊崎vs易卜分歧": diff_kumazaki_yibyi()}

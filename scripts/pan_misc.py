@@ -342,10 +342,18 @@ def shuli(n: int) -> dict:
 def shuli_diff() -> dict:
     """三套 81 数理分级的全部分歧。"""
     d = S.diff_table()
+    by_k = {}
+    for row in d:
+        by_k[row["熊崎原表"]] = by_k.get(row["熊崎原表"], 0) + 1
     return {
         "口径声明": "熊崎原表为主；易卜版、豆丁版为中文流通版，三者分级不一致处逐数并列",
         "分歧数": len(d),
         "明细": d,
+        "自检": {
+            "分歧明细无重复数": len(d) == len({r["数"] for r in d}),
+            "分歧数=12（熊崎 vs 易卜，中吉≡半吉）": len(S.diff_kumazaki_yibyi()) == 12,
+            "分歧各数均在1–81内": all(1 <= r["数"] <= 81 for r in d),
+        },
     }
 
 
@@ -363,36 +371,61 @@ if __name__ == "__main__":
     ap.add_argument("args", nargs="*")
     ap.add_argument("--lon", type=float, default=None)
     ap.add_argument("--city", type=str, default=None)
-    ap.add_argument("--tz", type=float, default=8.0)
+    ap.add_argument("--tz", type=float, default=None)
     ap.add_argument("--tst", action="store_true", help="改用真太阳时（须给 --lon 或 --city）")
     ap.add_argument("--lunar", action="store_true", help="输入为农历日期")
     ap.add_argument("--leap", action="store_true", help="农历闰月（须配合 --lunar）")
     ap.add_argument("--dst-ambiguous", choices=["dst", "standard"], default=None)
     a = ap.parse_args()
+
+    # 各模式的位置参数个数：多传、少传都报错，不静默忽略
+    NEED = {"chenggu": (4, 5), "wuyun": (1, 1), "zeji": (3, 3), "wuge": (4, 4),
+            "shuli": (1, 1), "shuli-diff": (0, 0), "shuli-selftest": (0, 0)}
+    lo, hi = NEED[a.mode]
+    if not lo <= len(a.args) <= hi:
+        if a.mode == "wuge":
+            ap.error(f"wuge 恰好需要 4 个参数：<姓> <姓各字笔画,逗号分隔> <名> <名各字笔画,逗号分隔>；"
+                     f"当前收到 {len(a.args)} 个：{a.args}。"
+                     f"多字名请把笔画合并写在一个参数里，例：wuge 张 11 三丰 3,4")
+        if lo == hi:
+            ap.error(f"{a.mode} 恰好需要 {lo} 个参数，收到 {len(a.args)} 个：{a.args}")
+        ap.error(f"{a.mode} 需要 {lo}–{hi} 个参数，收到 {len(a.args)} 个：{a.args}")
+
+    # 只有称骨用到时间类选项，其余模式给了就必须报错而不是忽略
+    if a.mode != "chenggu":
+        used = [k for k, v in (("--lon", a.lon), ("--city", a.city), ("--tz", a.tz),
+                               ("--tst", a.tst), ("--lunar", a.lunar), ("--leap", a.leap),
+                               ("--dst-ambiguous", a.dst_ambiguous))
+                if v not in (None, False)]
+        if used:
+            ap.error(f"{a.mode} 不接受时间类参数（收到 {'、'.join(used)}）；"
+                     f"这些参数只有 chenggu 用得到")
+
+    def _ints(vals, label):
+        try:
+            return [int(x) for x in vals]
+        except ValueError:
+            ap.error(f"{label} 必须是整数，收到 {vals}")
+
+    tz = 8.0 if a.tz is None else a.tz
     try:
         if a.mode == "chenggu":
-            if len(a.args) < 4:
-                ap.error("chenggu 需 年 月 日 时 [分]")
-            y, m, d, h = (int(x) for x in a.args[:4])
-            mi = int(a.args[4]) if len(a.args) > 4 else 0
-            out = chenggu(y, m, d, h, mi, a.lon, use_tst=a.tst, tz=a.tz,
+            y, m, d, h = _ints(a.args[:4], "chenggu 的 年 月 日 时")
+            mi = _ints(a.args[4:5], "chenggu 的 分")[0] if len(a.args) > 4 else 0
+            out = chenggu(y, m, d, h, mi, a.lon, use_tst=a.tst, tz=tz,
                           lunar=a.lunar, leap=a.leap, ambiguous=a.dst_ambiguous, city=a.city)
         elif a.mode == "wuyun":
-            out = wuyun(int(a.args[0]))
+            out = wuyun(_ints(a.args, "wuyun 的年份")[0])
         elif a.mode == "zeji":
-            y, m, d = (int(x) for x in a.args[:3])
+            y, m, d = _ints(a.args, "zeji 的 年 月 日")
             out = zeji(y, m, d)
         elif a.mode == "shuli":
-            out = shuli(int(a.args[0]))
+            out = shuli(_ints(a.args, "shuli 的数理")[0])
         elif a.mode == "shuli-diff":
             out = shuli_diff()
         elif a.mode == "shuli-selftest":
             out = S.selftest()
         else:
-            if len(a.args) != 4:
-                ap.error(f"wuge 恰好需要 4 个参数：<姓> <姓各字笔画,逗号分隔> <名> <名各字笔画,逗号分隔>；"
-                         f"当前收到 {len(a.args)} 个。多字名请把笔画合并写在一个参数里，"
-                         f"例：wuge 张 11 三丰 3,4")
             try:
                 xb = [int(x) for x in a.args[1].split(",")]
                 mb = [int(x) for x in a.args[3].split(",")]

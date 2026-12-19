@@ -282,7 +282,12 @@ def selftest() -> dict:
             res[f"{yun}运"]["一致"] = set(found) == exp_set
             ok_all = ok_all and set(found) == exp_set
     res["全部一致"] = ok_all
-    return res
+    # 统一「自检」字段：沈氏列了旺山旺向的运必须一致；未列的运（一、九运）本脚本不得算出旺山旺向
+    checks = {}
+    for yun in range(1, 10):
+        r = res[f"{yun}运"]
+        checks[f"{yun}运 与沈氏所列一致"] = bool(r["一致"]) if "一致" in r else (not r["旺山旺向"])
+    return {"自检": checks, "全部一致": all(checks.values()), "明细": res}
 
 
 if __name__ == "__main__":
@@ -299,6 +304,18 @@ if __name__ == "__main__":
     ap.add_argument("--sit", help="坐山（二十四山之一）")
     ap.add_argument("--face", help="向首（须与坐山相对）")
     a = ap.parse_args()
+
+    # 各模式用不到的选项一律报错，不静默忽略
+    opts = {"--year": a.year, "--gender": a.gender, "--sit": a.sit, "--face": a.face}
+    need = {"selftest": set(), "bazhai": {"--year", "--gender", "--sit", "--face"},
+            "xuankong": {"--year", "--sit", "--face"}}[a.mode]
+    extra = [k for k, v in opts.items() if v is not None and k not in need]
+    if extra:
+        ap.error(f"{a.mode} 不接受 {'、'.join(extra)}（该模式只用 {'、'.join(sorted(need)) or '无'}）")
+    missing = [k for k in sorted(need) if opts[k] is None]
+    if missing:
+        ap.error(f"{a.mode} 缺 {'、'.join(missing)}（该模式必须给 {'、'.join(sorted(need))}）")
+
     try:
         if a.mode == "selftest":
             out = selftest()

@@ -173,9 +173,14 @@ python pan_misc.py wuge 张 11 三丰 3,4
 
 ```powershell
 python pan_misc.py shuli 61        # 单查一数（可 >81，自动减 80）
-python pan_misc.py shuli-diff      # 三套分级全部分歧
+python pan_misc.py shuli-diff      # 三套分级全部分歧（含「自检」）
 python pan_misc.py shuli-selftest  # 内嵌表自检
 ```
+
+各模式的位置参数个数固定（`chenggu` 4–5、`wuyun` 1、`zeji` 3、`wuge` 4、`shuli` 1、
+`shuli-diff`／`shuli-selftest` 0），多传少传都报错；时间类选项（`--lon`／`--city`／`--tz`／`--tst`／
+`--lunar`／`--leap`／`--dst-ambiguous`）只有 `chenggu` 用得到，其余模式传了即报错。
+`shuli-diff` 与 `shuli-selftest` 同样输出「自检」字段。
 
 ### 4. 其他口径
 

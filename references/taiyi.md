@@ -51,10 +51,13 @@
 ## 三、脚本用法
 
 ```powershell
-python pan_taiyi.py 2026                 # 岁计
-python pan_taiyi.py --selftest           # 与《古今图书集成》辛丑年实例核对
+python pan_taiyi.py 2026                 # 岁计（年份必填）
+python pan_taiyi.py --selftest           # 与《古今图书集成》辛丑年实例核对（含「自检」）
 python pan_taiyi.py 2026 --base 10153916 # 换景祐系积年
 ```
+
+**年份必填**：缺年份不再静默跑自检，直接报错（退出码 2）；`--selftest` 不能与年份同时给，
+也不接受 `--yin`／`--base`（古例固定为阳遁、默认积年基数）。年份须为 1–9999 的整数，积年基数须为正整数。
 
 ## 四、未实现（须人工核推）
 

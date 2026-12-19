@@ -127,13 +127,17 @@ def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="d
     C.validate_gender(gender)
     if late_zi not in ("next_day", "same_day"):
         raise C.InputError(f"late_zi 必须是 next_day 或 same_day，收到 {late_zi!r}")
+    lunar_in = (y, m, d) if lunar else None
     dt, detail = C.resolve_input_time(y, m, d, hour, minute, lunar=lunar, leap=leap,
                                       lon=lon, tz=tz, use_tst=use_tst, ambiguous=ambiguous,
                                       city=city)
     detail["性别"] = gender
     y, m, d, hour = dt.year, dt.month, dt.day, dt.hour
     ti = hour_to_time_index(hour, late_zi)
-    a = astro.by_solar(f"{y}-{m}-{d}", ti, gender, fix_leap, "zh-CN")
+    # 农历输入时月份（含闰月）已由用户显式给定，不得再套闰月修正，否则会被二次处理：
+    # 例：农历 2023 闰二月十六，套修正后会被当成三月十六（命宫酉→戌、五行局木三→水二）。
+    iz_fix_leap = False if lunar else fix_leap
+    a = astro.by_solar(f"{y}-{m}-{d}", ti, gender, iz_fix_leap, "zh-CN")
 
     palaces = []
     for p in a.palaces:
@@ -167,9 +171,12 @@ def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="d
     out = {
         "口径声明": {
             "安星算法": "iztro 通用版本（algorithm=default）" if algorithm == "default" else algorithm,
-            "历法": "公历输入（--lunar 时为农历），内部换算农历；闰月处理：fix_leap=%s（闰月前十五日归本月、后十五日归下月）" % fix_leap,
+            "历法": ("农历输入（月份已显式给定%s），内部不再套用闰月修正，避免二次处理"
+                    % ("，含闰月" if leap else "")) if lunar else
+                    ("公历输入，内部换算农历；闰月处理：fix_leap=%s"
+                     "（闰月前十五日归本月、后十五日归下月）" % fix_leap),
             "晚子时": "23:00-24:00 记为晚子时（时序 12，按次日农历日安紫微）" if late_zi == "next_day"
-                      else "23:00-24:00 记为次日子时（时序 0）",
+                      else "23:00-24:00 记为当日子时（时序 0，按当日农历日安紫微）",
             "时间校正": ("真太阳时＋夏令时还原（--tst）" if use_tst
                         else "标准时（钟表时间），仅还原 1986–1991 夏令时；紫微主流用标准时，"
                              "需真太阳时请加 --tst 并给 --lon/--city"),
@@ -254,6 +261,14 @@ def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="d
                     ok_bright = False
     checks["亮度表一致"] = ok_bright
 
+    # 6) 农历输入不得被闰月修正二次处理（与 fix_leap=False 的盘面逐项比对）
+    if lunar_in is not None:
+        a_no_fix = astro.by_solar(f"{y}-{m}-{d}", ti, gender, False, "zh-CN")
+        checks["农历输入未套用闰月修正"] = (
+            a.five_elements_class == a_no_fix.five_elements_class
+            and a.get_soul_palace().translate_earthly_branch()
+            == a_no_fix.get_soul_palace().translate_earthly_branch())
+
     out["紫微定位"] = zw_detail
     out["命身关系"] = ming_shen
     out["自检"] = checks
@@ -286,17 +301,26 @@ if __name__ == "__main__":
     ap.add_argument("--dst-ambiguous", choices=["dst", "standard"], default=None)
     a = ap.parse_args()
 
+    if a.date and a.pos:
+        ap.error(f"--date 与位置参数不能同时给（收到位置参数 {a.pos}）")
     if a.date:
         try:
-            y, m, d = [int(x) for x in a.date.replace("/", "-").split("-")]
+            parts = a.date.replace("/", "-").split("-")
+            if len(parts) != 3:
+                raise ValueError
+            y, m, d = (int(x) for x in parts)
         except ValueError:
-            ap.error("--date 格式应为 YYYY-MM-DD")
+            ap.error("--date 格式应为 YYYY-MM-DD（三个整数，用 - 或 / 分隔）")
         hour = a.hour
         gender = a.gender
     else:
-        if len(a.pos) < 5:
-            ap.error("需提供 --date/--hour/--gender，或位置参数：年 月 日 时 性别")
-        y, m, d, hour = int(a.pos[0]), int(a.pos[1]), int(a.pos[2]), int(a.pos[3])
+        if len(a.pos) != 5:
+            ap.error(f"位置参数恰好需要 5 个：年 月 日 时 性别；收到 {len(a.pos)} 个：{a.pos}。"
+                     f"或改用 --date / --hour / --gender")
+        try:
+            y, m, d, hour = (int(x) for x in a.pos[:4])
+        except ValueError:
+            ap.error(f"位置参数前 4 项必须是整数（年 月 日 时），收到 {a.pos[:4]}")
         gender = a.pos[4]
     if hour is None:
         ap.error("缺出生时辰：命宫／身宫依赖时辰，必须提供 --hour（或位置参数第 4 项）")

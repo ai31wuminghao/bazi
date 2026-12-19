@@ -1,6 +1,6 @@
 # bazi — 多体系术数分析 Skill
 
-> 当前版本：v1.2（2026-12-19）
+> 当前版本：v1.3（2026-12-19）
 
 严谨、客观、可解释的多体系术数分析技能包。
 
@@ -20,8 +20,11 @@ git clone https://github.com/ai31wuminghao/bazi.git ~/.agents/skills/bazi
 # 2) 装依赖（版本已锁定）
 pip install -r ~/.agents/skills/bazi/requirements.txt
 
-# 3) 跑自检（必须 188/188、退出码 0）
+# 3) 跑自检（必须 250/250、退出码 0）
 cd ~/.agents/skills/bazi/scripts && python selftest.py
+
+# 4) 数据表可复现性（重新导出并与 data/ 逐字节比对，退出码 0）
+cd ~/.agents/skills/bazi/scripts && python check_tables.py
 ```
 
 然后在对话里直接说「排盘」「紫微」「起卦」「奇门」等触发词，或点名体系即可。
@@ -101,24 +104,31 @@ pip install -r requirements.txt
 
 ```bash
 cd bazi/scripts
-python selftest.py        # 188/188 通过，退出码 0
-python export_tables.py   # 把脚本内嵌硬表重新导出到 data/
+python selftest.py        # 250/250 通过，退出码 0
+python check_tables.py    # 重新导出硬表并与 data/ 逐字节比对（含行尾与 BOM），退出码 0
+python export_tables.py   # 仅在需要刷新 data/ 时手动执行
 ```
 
 自检是断盘的前置条件：退出码须为 0；任何脚本改动后必须重跑。脚本输出中的「口径声明」与「自检」须原样抄入落盘文件。
-CI 在 ubuntu / windows / macos × Python 3.10–3.13 上跑同一套自检（`.github/workflows/ci.yml`）。
+**所有模式（含 `selftest`／`bounds`／`shuli-diff`／`info`／`run` 等辅助模式）都输出「自检」字段。**
+CI 在 ubuntu / windows / macos × Python 3.10–3.13 上跑同一套自检与数据表可复现性校验（`.github/workflows/ci.yml`）。
+`data/` 行尾统一 LF，由 `.gitattributes` 锁定，保证任何平台导出结果逐字节一致。
 
 回归覆盖（节选）：
 
 - 中国夏令时 1986–1991 逐年起止日（国务院通知口径），含开始日 02:00–02:59 不存在、结束日 01:00–01:59 歧义；
 - 真太阳时与时区参数、晚子时两种口径、非法输入必须报错、CLI 退出码 0／2 与 JSON 可解析；
+- 冲突参数必须报错：单独 `--leap`、`--lon` 与查不到的 `--city`、`--lon` 与 `--city` 经度不一致、给了经度却关真太阳时；
+- 参数个数固定：多传／少传位置参数、模式用不到的选项、六爻重复动爻、紫微 `--date` 与位置参数并存；
+- 紫微农历闰月输入不被闰月修正二次处理；晚子时 `same_day` 的声明文字与实际日期处理一致；
 - 紫微起紫微借数算法 5 局 × 30 日共 150 格，与 `iztro` 实测逐格一致（脚本内另有独立实现交叉校验）；
 - 紫微主星亮度表与 `iztro` 源码逐格比对；
 - 玄空九运 × 二十四山顺逆，与《沈氏玄空学》旺山旺向列表比对；
-- 太乙《古今图书集成·术数部》辛丑年实例；
-- 皇极经世四正卦 24 爻全部做爻变反算校验；
-- 占星埃及界各星度数合计 = 360（土 57／木 79／火 66／金 82／水 76）；
+- 太乙《古今图书集成·术数部》辛丑年实例；缺年份不再静默跑自检；
+- 皇极经世四正卦 24 爻全部做爻变反算校验；会号／运号／卦名非法一律友好报错；
+- 占星埃及界各星度数合计 = 360（土 57／木 79／火 66／金 82／水 76）；非法界表名不再 `KeyError`；
 - 姓名学 81 数理三套分级逐数核对，分歧数单列；
+- 数据表逐字节可复现（34 张 CSV，含行尾与 BOM）；
 - 静态审计：`pan_*.py` 的「自检」字面量内不得出现硬编码 `True`（防止恒真检查）。
 
 ## 脚本用法（均在 `scripts/` 目录下执行）
@@ -131,25 +141,32 @@ python pan_liuyao.py liuyao --lines 111000 --date 2026-12-17 --hour 10 --moving 
 python pan_liuyao.py meihua --date 2026-12-17 --hour 10
 python pan_qimen.py 2026 12 17 10                 # 仅拆补法；置闰法未实现，指定即报错
 python pan_liuren.py 2026 12 17 10
-python pan_taiyi.py 2026
+python pan_taiyi.py 2026                          # 年份必填；缺年份报错，不再静默跑自检
+python pan_taiyi.py --selftest                    # 古例自检（不能与年份同时给）
 python pan_fengshui.py bazhai  --year 1990 --gender 男 --sit 乾 --face 巽   # 性别必填
 python pan_fengshui.py xuankong --year 2026 --sit 壬 --face 丙
+python pan_fengshui.py selftest                   # 玄空沈氏旺山旺向表自检
 python pan_misc.py chenggu 1990 1 1 12
 python pan_misc.py wuyun 2026
 python pan_misc.py zeji 2026 12 17
 python pan_misc.py wuge 张 11 三丰 3,4      # 恰好 4 个参数；多字名的笔画合并写在一个参数里
 python pan_misc.py shuli 61            # 单查一数理（可 >81，自动减 80）
 python pan_misc.py shuli-diff          # 81 数理三套分级的全部分歧
+python pan_misc.py shuli-selftest      # 81 数理内嵌表自检
 python pan_huangji.py info             # 皇极经世常量与十二会总表
 python pan_huangji.py hui 7            # 午会详表
 python pan_huangji.py yun 196          # 第 196 运 → 午会鼎九四
 python pan_huangji.py run              # 四正卦闰爻主节气表（含爻变反算校验）
+python pan_huangji.py gua 睽           # 单卦详表
+python pan_huangji.py selftest         # 皇极经世内嵌表自检
 python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --hsys P   # 经纬度、时区必填
 python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --bounds egyptian
-python pan_astro.py bounds ptolemy                   # 导出界表
+python pan_astro.py bounds ptolemy     # 导出界表（含自检）
+python pan_astro.py selftest           # 界表自检
+python check_tables.py                 # 数据表可复现性校验
 ```
 
-## 不静默降级（v1.2 起）
+## 不静默降级（v1.2 起，v1.3 扩充）
 
 脚本对以下情形**一律报错退出（码 2）**，不再用默认值继续算：
 
@@ -157,10 +174,21 @@ python pan_astro.py bounds ptolemy                   # 导出界表
 |---|---|
 | 八字缺经度／城市查不到／`--lon` 越界 | 报错；确需按钟表时间排盘须显式加 `--no-tst` |
 | `--lon 0` | 正常生效（0° 是合法经度，不再被当成缺省丢弃） |
+| 给了 `--lon`／`--city` 却关真太阳时 | 报错（该参数会被静默忽略） |
+| `--lon` 与 `--city` 同时给且经度不一致 | 报错 |
+| 给了 `--city` 却查不到（即使同时给了 `--lon`） | 报错 |
+| 单独 `--leap` 不给 `--lunar` | 报错（公历没有闰月） |
 | 紫微缺时辰或性别 | 报错（命宫／身宫依赖时辰，大限／小限依赖性别） |
+| 紫微 `--date` 与位置参数同时给／位置参数个数不是 5／位置参数非整数 | 报错 |
 | 占星缺经度／纬度／时区 | 报错（不再默认成都） |
-| 风水缺性别、坐向不相对、非二十四山 | 报错 |
+| 占星界表名或星座非法（如 `bounds bogus`） | 友好报错（不再 `KeyError` traceback） |
+| 风水缺性别、坐山／向首、坐向不相对、非二十四山 | 报错 |
 | 六爻／梅花缺时辰 | 报错 |
+| 六爻 `--moving` 爻位重复（如 `3,3`） | 报错（同一爻翻两次等于没动，变卦会等于本卦） |
+| 六爻传 `--nums`／梅花传 `--lines`／`--moving` | 报错（模式不适用参数） |
+| 太乙缺年份 | 报错（不再静默跑自检）；`--selftest` 与年份同时给也报错 |
+| 皇极经世会号／运号／卦名非法、`info`／`run` 多传参数 | 报错 |
+| 杂项非称骨模式传时间类选项（`--lunar`／`--lon` 等） | 报错 |
 | 夏令时开始日 02:00–02:59（该钟表时间不存在） | 报错，请核对出生时间记录 |
 | 夏令时结束日 01:00–01:59（该钟表时间出现两次） | 报错，须用 `--dst-ambiguous dst\|standard` 指定 |
 | 奇门 `--method zhirun` | 报错「置闰法未实现」，不再输出标成置闰的拆补盘面 |
@@ -255,8 +283,9 @@ bazi/
 ├── LICENSE                  MIT
 ├── requirements.txt         锁定版本依赖
 ├── pyproject.toml
-├── .github/workflows/ci.yml 三平台 × 四 Python 版本跑自检
-├── scripts/                 确定性计算层（唯一事实源，15 个）
+├── .github/workflows/ci.yml 三平台 × 四 Python 版本跑自检 ＋ 数据表可复现性校验
+├── .gitattributes           统一 LF（保证 data/ 逐字节可复现）
+├── scripts/                 确定性计算层（唯一事实源，16 个）
 │   ├── core_ganzhi.py       干支／藏干权重／纳音／长生／旬空／十神／刑冲合害破／神煞／节气
 │   ├── core_calendar.py     儒略日／日干支／均时差／真太阳时／中国夏令时／时辰交界／参数校验／农历换算
 │   ├── core_shuli.py        姓名学 81 数理（三套分级并列）＋ 判词 ＋ 诱导作用 ＋ 超 81 换算
@@ -264,8 +293,9 @@ bazi/
 │   ├── pan_bazi.py  pan_ziwei.py  pan_liuyao.py  pan_qimen.py
 │   ├── pan_liuren.py  pan_taiyi.py  pan_fengshui.py  pan_misc.py  pan_astro.py
 │   ├── pan_huangji.py       皇极经世：元会运世／六十卦配十二会／四正卦闰爻／开物闭物
-│   ├── selftest.py          回归自检（188/188，退出码 0）
-│   └── export_tables.py     把内嵌硬表导出到 data/
+│   ├── selftest.py          回归自检（250/250，退出码 0）
+│   ├── export_tables.py     把内嵌硬表导出到 data/（LF 行尾）
+│   └── check_tables.py      数据表可复现性：重新导出到临时目录并与 data/ 逐字节比对
 ├── data/                    34 张可读版硬表（由 export_tables.py 导出，勿手改）
 ├── references/              11 份执行协议与表项说明
 ├── classics/SOURCES.md      已核对原文出处清单（未登记不得引用）
@@ -275,6 +305,19 @@ bazi/
 ## 更新日志
 
 详见 `CHANGELOG.md`。摘要：
+
+**v1.3（2026-12-19）**
+- 冲突参数不再静默忽略：单独 `--leap`、给了 `--lon`／`--city` 却关真太阳时、`--lon` 与 `--city` 经度不一致、
+  给了 `--city` 却查不到（即使同时给了 `--lon`）——一律报错。
+- 参数个数固定：多传／少传位置参数、模式用不到的选项一律报错；紫微 `--date` 与位置参数并存、位置参数个数／类型非法均报错。
+- 六爻 `--moving` 爻位重复（如 `3,3`）报错——同一爻翻两次等于没动，变卦会等于本卦却仍显示两个动爻。
+- 紫微农历闰月输入不再被 `fix_leap` 二次修正（月份已显式给定）；`same_day` 晚子时口径声明文字与实际日期处理对齐。
+- 辅助模式统一「自检」：`shuli-diff`、占星 `bounds`／`selftest`、风水 `selftest`、皇极经世 `info`／`run`／`selftest`、太乙古例自检。
+- 非法输入不再 traceback：占星界表名／星座、皇极经世会号／运号／卦名、风水缺选项均友好报错（退出码 2）。
+- 太乙缺年份不再静默跑自检；`--selftest` 与年份同时给报错。
+- 数据表可复现性：新增 `scripts/check_tables.py`（重新导出到临时目录并与 `data/` 逐字节比对，含行尾与 BOM），
+  CI 改为跑它而非只跑导出；`export_tables.py` 统一写 LF，新增 `.gitattributes` 锁定 LF。
+- 自检由 188 项扩到 250 项：新增冲突参数、多余参数、重复动爻、紫微闰月二次处理、非法界表名、数据表逐字节复现等回归项。
 
 **v1.2（2026-12-19）**
 - 修复静默算错：中国夏令时规则重写（1986/1988/1989/1990/1991 起止日均有变）、八字真太阳时被静默关闭、

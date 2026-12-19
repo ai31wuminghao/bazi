@@ -287,10 +287,32 @@ def resolve_input_time(year, month, day, hour, minute=0, *, lunar=False, leap=Fa
     返回 (datetime, detail)。任何缺失／非法／歧义都抛 InputError，不静默降级。
 
     use_tst=False 只关闭真太阳时，**不关闭夏令时还原**（钟表时间仍可能是夏令时）。
+
+    冲突参数一律报错，不静默忽略：
+      - leap=True 但 lunar=False → 报错（闰月只能配农历输入）；
+      - city 给了却查不到 → 报错（即使同时给了 lon 也不放过）；
+      - city 与 lon 同时给且经度不一致 → 报错；
+      - 给了 lon／city 却 use_tst=False → 报错（该参数会被忽略）。
     """
     validate_clock(hour, minute)
-    if city is not None and lon is None:
-        lon = city_lon(city)
+    if leap and not lunar:
+        raise InputError("闰月（--leap）只能与农历输入（--lunar）一起使用；"
+                         "公历输入没有闰月概念")
+    if city is not None:
+        city_value = city_lon(city)          # 查不到即抛 InputError，不因已有 lon 而放过
+        if lon is not None:
+            try:
+                given = float(lon)
+            except (TypeError, ValueError):
+                raise InputError(f"经度必须是数字，收到 {lon!r}")
+            if abs(given - city_value) > 1e-6:
+                raise InputError(f"--lon 与 --city 冲突：城市「{city}」的经度是 {city_value}，"
+                                 f"但 --lon 给的是 {given}；请只保留其中一个")
+        lon = city_value
+    if not use_tst and (lon is not None or city is not None):
+        raise InputError("给了经度／城市却不启用真太阳时，该参数会被静默忽略。"
+                         "要么去掉经度／城市，要么启用真太阳时"
+                         "（八字：去掉 --no-tst；其余体系：加 --tst）")
     if lunar:
         sd = lunar_to_solar(year, month, day, leap)
         y, m, d = sd.year, sd.month, sd.day

@@ -142,8 +142,13 @@ Chaldean order 七曜循环，10° 一格，自白羊 0–10° 起火星：
 
 ```powershell
 python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --hsys P
-python pan_astro.py 1990 1 1 12 --hsys W              # Whole Sign
-python pan_astro.py 1990 1 1 12 --bounds egyptian     # 改用埃及界
-python pan_astro.py bounds ptolemy                     # 导出界表
-python pan_astro.py selftest                           # 界表自检
+python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --hsys W   # Whole Sign
+python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --bounds egyptian   # 改用埃及界
+python pan_astro.py bounds ptolemy     # 导出界表（含「自检」）
+python pan_astro.py bounds egyptian    # 导出埃及界表（含「自检」）
+python pan_astro.py selftest           # 界表自检（含「自检」字段）
 ```
+
+`--tz`／`--lon`／`--lat` **必填**（不再默认成都）；`--hsys` 与 `--bounds` 只接受白名单值。
+`bounds` 与 `selftest` 两个辅助模式同样输出「自检」字段；界表名或星座名非法时友好报错（退出码 2），不再抛 `KeyError`。
+多传参数（如 `selftest 多余`、`bounds a b`）一律报错。

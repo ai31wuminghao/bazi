@@ -176,8 +176,14 @@
 
 ```powershell
 python pan_liuyao.py liuyao --lines 111000 --date 2026-12-17 --hour 10 --moving 3
+python pan_liuyao.py liuyao --lines 111000 --date 2026-12-17 --hour 10 --moving 2,5
 python pan_liuyao.py meihua --date 2026-12-17 --hour 10
+python pan_liuyao.py meihua --date 2026-12-17 --hour 10 --nums 3,5,2
 ```
 
 `--lines` 为六爻自初爻至上爻的阴阳串（1＝阳，0＝阴）。
-脚本输出的「口径声明」与「自检」须原样抄入 `01_装卦.md`。
+`--moving` 为动爻爻位（1–6），多个用英文逗号分隔，**爻位不得重复**——同一爻翻两次等于没动，
+变卦会等于本卦却仍显示两个动爻，脚本一律报错（退出码 2）。
+`--nums` 为梅花报数起卦的三个数（上卦数 0–8、下卦数 0–8、动爻数 0–6，0 按满数计），**只用于梅花**；
+六爻不接受 `--nums`，梅花不接受 `--lines`／`--moving`，混用即报错。
+脚本输出的「口径声明」与「自检」须原样抄入 `01_装卦.md`（含新增自检项「变卦仅动爻改变」）。

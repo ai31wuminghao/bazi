@@ -118,8 +118,9 @@ bazi/
 │   ├── pan_bazi.py  pan_ziwei.py  pan_liuyao.py  pan_qimen.py
 │   ├── pan_liuren.py  pan_taiyi.py  pan_fengshui.py  pan_misc.py  pan_astro.py
 │   ├── pan_huangji.py       皇极经世：元会运世／六十卦配十二会／四正卦闰爻／开物闭物
-│   ├── selftest.py          回归自检（当前 188/188，退出码 0）
-│   └── export_tables.py     把内嵌硬表导出到 data/
+│   ├── selftest.py          回归自检（当前 250/250，退出码 0）
+│   ├── export_tables.py     把内嵌硬表导出到 data/（LF 行尾）
+│   └── check_tables.py      数据表可复现性：重新导出到临时目录并与 data/ 逐字节比对
 ├── data/                    可读版硬表（由 export_tables.py 从脚本导出，勿手改）
 ├── references/              各体系执行协议与表项说明
 │   ├── bazi.md  ziwei.md  liuyao.md  qimen.md
@@ -130,4 +131,5 @@ bazi/
 └── tests/                   预留（回归用例统一在 scripts/selftest.py）
 ```
 
-**改动脚本后必须重跑 `python scripts/selftest.py`（退出码须为 0），并重跑 `python scripts/export_tables.py` 同步 data/。**
+**改动脚本后必须重跑 `python scripts/selftest.py`（退出码须为 0），并跑 `python scripts/check_tables.py`
+确认 `data/` 与脚本硬表逐字节一致（不一致须先跑 `export_tables.py` 刷新）。**

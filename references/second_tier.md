@@ -109,13 +109,17 @@ D：不推断真人身份／外貌／学历／相遇场景，不作无口径的�
 - **河洛理数**：为邵康节《皇极经世》之简化流行本，**其卦序与配法与原书不同**，须分别声明，不得混用。
 
 ```powershell
-python pan_huangji.py info        # 全部常量与十二会总表
+python pan_huangji.py info        # 全部常量与十二会总表（含「自检」）
 python pan_huangji.py hui 7       # 午会详表
 python pan_huangji.py yun 196     # 第 196 运 → 午会鼎九四
-python pan_huangji.py run         # 四正卦闰爻主节气表（含爻变反算校验）
+python pan_huangji.py run         # 四正卦闰爻主节气表（含爻变反算校验与「自检」）
 python pan_huangji.py gua 丰      # 查一卦在本体系中的位置
-python pan_huangji.py selftest
+python pan_huangji.py selftest    # 内嵌表自检（含「自检」）
 ```
+
+参数校验：`hui` 须给 1–12 的整数、`yun` 须给 1–360 的整数、`gua` 须给六十卦名
+（乾、坤、坎、离为四正卦，作闰卦不入六十卦，给了会报错并列出可用卦名）；
+`info`／`run`／`selftest` 不接受参数，多传即报错。非法输入一律友好报错（退出码 2）。
 
 ### 6. 证据层级
 

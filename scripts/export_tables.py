@@ -2,6 +2,9 @@
 """
 把脚本内嵌的硬表导出为可读版（data/ 目录），保证「脚本 = 唯一事实源，data/ = 可读副本」。
 用法：python export_tables.py
+环境变量 BAZI_DATA_DIR 可指定输出目录（check_tables.py 用它导出到临时目录做逐字节比对）。
+
+行尾一律写 LF（配 .gitattributes 的 eol=lf），确保任何平台上导出结果都与仓库逐字节一致。
 """
 from __future__ import annotations
 
@@ -23,25 +26,31 @@ import core_io
 
 core_io.use_utf8_stdout()
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+OUT = os.environ.get("BAZI_DATA_DIR") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "data")
+OUT = os.path.abspath(OUT)
 os.makedirs(OUT, exist_ok=True)
+QUIET = bool(os.environ.get("BAZI_DATA_QUIET"))
 YIN0 = pan_ziwei.YIN0
 
 
 def w_csv(name, header, rows):
     p = os.path.join(OUT, name)
     with open(p, "w", encoding="utf-8-sig", newline="") as f:
-        wr = csv.writer(f)
+        wr = csv.writer(f, lineterminator="\n")
         wr.writerow(header)
         wr.writerows(rows)
-    print("写出", name, len(rows), "行")
+    if not QUIET:
+        print("写出", name, len(rows), "行")
 
 
 def w_json(name, obj):
     p = os.path.join(OUT, name)
-    with open(p, "w", encoding="utf-8") as f:
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
-    print("写出", name)
+        f.write("\n")
+    if not QUIET:
+        print("写出", name)
 
 
 # ---------- 1. 紫微：起紫微全表
@@ -225,4 +234,4 @@ for zg in pan_huangji.ZHENG_GUA:
 w_csv("皇极经世_四正卦闰爻主节气.csv",
       ["正卦", "统会", "爻", "爻序", "变卦", "变卦全名", "主节气", "爻变反算一致"], rows)
 
-print("全部导出完成 →", os.path.abspath(OUT))
+print("全部导出完成 →", OUT)

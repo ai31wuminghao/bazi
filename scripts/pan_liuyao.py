@@ -197,7 +197,21 @@ def zhuang_gua(lines: str, day_gan: str, day_zhi: str, month_zhi: str) -> dict:
 
 
 def bian_gua(lines: str, moving: list[int]) -> str:
-    """动爻取反。moving 为 1-6 的爻位列表。"""
+    """动爻取反。moving 为 1-6 的爻位列表；越界或重复一律抛 InputError。
+
+    重复爻位必须报错：同一爻翻两次等于没动，变卦会等于本卦，
+    但输出仍会显示两个动爻——这是典型的静默错盘。
+    """
+    if len(lines) != 6 or set(lines) - {"0", "1"}:
+        raise C.InputError(f"爻象必须是 6 位 0/1 字符串（1=阳），收到 {lines!r}")
+    seen = set()
+    for m in moving:
+        if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 6:
+            raise C.InputError(f"动爻爻位必须是 1–6 的整数，收到 {m!r}")
+        if m in seen:
+            raise C.InputError(f"动爻爻位重复：{m} 出现多次（收到 {moving}）。"
+                               f"同一爻翻两次等于没动，请只写一次")
+        seen.add(m)
     ls = list(lines)
     for m in moving:
         i = m - 1
@@ -215,6 +229,13 @@ def meihua(y: int, m: int, d: int, hour: int, nums: list[int] | None = None,
     s = C.Solar.fromYmdHms(dt.year, dt.month, dt.day, dt.hour, dt.minute, 0)
     lu = s.getLunar()
     if nums:
+        if len(nums) != 3:
+            raise C.InputError(f"报数起卦需 3 个数字（上卦数、下卦数、动爻数），收到 {nums!r}")
+        for v, hi, label in ((nums[0], 8, "上卦数"), (nums[1], 8, "下卦数"),
+                             (nums[2], 6, "动爻数")):
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= hi:
+                raise C.InputError(f"{label}须在 0–{hi}（0 按满数 {hi} 计），收到 {v!r}；"
+                                   f"报数起卦请先自行取余（卦数 ÷8、动爻 ÷6）")
         up_n, low_n, dong = nums[0], nums[1], nums[2]
         src = {"方式": "报数起卦", "原始数字": nums}
     else:
@@ -299,14 +320,32 @@ if __name__ == "__main__":
     ap.add_argument("--dst-ambiguous", choices=["dst", "standard"], default=None)
     a = ap.parse_args()
     try:
-        y, m, d = map(int, a.date.split("-"))
+        try:
+            parts = a.date.replace("/", "-").split("-")
+            if len(parts) != 3:
+                raise ValueError
+            y, m, d = (int(x) for x in parts)
+        except ValueError:
+            ap.error("--date 格式应为 YYYY-MM-DD（三个整数，用 - 或 / 分隔）")
         dt, detail = C.resolve_input_time(y, m, d, a.hour, a.minute, lunar=a.lunar, leap=a.leap,
                                           lon=a.lon, tz=a.tz, use_tst=a.tst,
                                           ambiguous=a.dst_ambiguous, city=a.city)
         if a.mode == "liuyao":
+            if a.nums is not None:
+                ap.error("--nums 只用于梅花报数起卦；六爻请用 --lines 与 --moving")
             if not a.lines or len(a.lines) != 6 or set(a.lines) - {"0", "1"}:
                 ap.error("--lines 必须是 6 位 0/1 字符串（自初爻到上爻，1=阳）")
-            moving = [int(x) for x in a.moving.split(",") if x.strip()]
+            moving = []
+            for x in a.moving.split(","):
+                if not x.strip():
+                    continue
+                try:
+                    moving.append(int(x))
+                except ValueError:
+                    ap.error(f"--moving 必须是 1–6 的整数，收到 {x!r}")
+            if len(set(moving)) != len(moving):
+                ap.error(f"--moving 的爻位重复（收到 {moving}）：同一爻翻两次等于没动，"
+                         f"变卦会等于本卦，请只写一次")
             if any(x < 1 or x > 6 for x in moving):
                 ap.error("--moving 的爻位必须在 1–6 之间")
             s = C.Solar.fromYmdHms(dt.year, dt.month, dt.day, dt.hour, dt.minute, 0)
@@ -319,11 +358,25 @@ if __name__ == "__main__":
                 bl = bian_gua(a.lines, moving)
                 res["变卦"] = zhuang_gua(bl, dg, dz, mz)
                 res["动爻"] = moving
+                res["自检"]["变卦仅动爻改变"] = (
+                    [i + 1 for i in range(6) if a.lines[i] != bl[i]] == sorted(moving))
             out = res
         else:
-            nums = [int(x) for x in a.nums.split(",")] if a.nums else None
-            if nums and len(nums) != 3:
-                ap.error("--nums 需 3 个数字：上卦数 下卦数 动爻数")
+            if a.lines is not None or a.moving:
+                ap.error("--lines／--moving 只用于六爻；梅花请用 --nums 或年月日时起卦")
+            nums = None
+            if a.nums is not None:
+                try:
+                    nums = [int(x) for x in a.nums.split(",")]
+                except ValueError:
+                    ap.error("--nums 必须是三个整数：上卦数,下卦数,动爻数")
+                if len(nums) != 3:
+                    ap.error("--nums 需 3 个数字：上卦数 下卦数 动爻数")
+                for v, hi, label in ((nums[0], 8, "上卦数"), (nums[1], 8, "下卦数"),
+                                     (nums[2], 6, "动爻数")):
+                    if not 0 <= v <= hi:
+                        ap.error(f"--nums 的{label}须在 0–{hi}（0 按满数 {hi} 计），收到 {v}；"
+                                 f"若为报数起卦，请先自行取余（卦数 ÷8、动爻 ÷6）")
             out = meihua(y, m, d, a.hour, nums, minute=a.minute, lon=a.lon, use_tst=a.tst,
                          tz=a.tz, lunar=a.lunar, leap=a.leap, ambiguous=a.dst_ambiguous,
                          city=a.city)

@@ -39,6 +39,8 @@ from __future__ import annotations
 import argparse
 import json
 
+import core_calendar as C
+
 # ---------------- 元会运世 ----------------
 YUAN = 1
 HUI_PER_YUAN = 12
@@ -170,8 +172,8 @@ def gua_fullname(name: str, xia: str, shang: str) -> str:
 
 def hui_info(hui: int) -> dict:
     """第 hui 会（1=子会）详表。"""
-    if not 1 <= hui <= 12:
-        raise ValueError("会号须在 1–12")
+    if isinstance(hui, bool) or not isinstance(hui, int) or not 1 <= hui <= 12:
+        raise C.InputError(f"会号须为 1–12 的整数，收到 {hui!r}")
     h = HUI_GUA[hui - 1]
     yun0 = (hui - 1) * YUN_PER_HUI + 1
     shi0 = (hui - 1) * YUN_PER_HUI * SHI_PER_YUN + 1
@@ -207,8 +209,8 @@ def hui_info(hui: int) -> dict:
 
 def yun_info(yun: int) -> dict:
     """第 yun 运（1–360）→ 会／卦／爻／节气／世。"""
-    if not 1 <= yun <= YUN_PER_YUAN:
-        raise ValueError("运号须在 1–360")
+    if isinstance(yun, bool) or not isinstance(yun, int) or not 1 <= yun <= YUN_PER_YUAN:
+        raise C.InputError(f"运号须为 1–{YUN_PER_YUAN} 的整数，收到 {yun!r}")
     hui = (yun - 1) // YUN_PER_HUI + 1
     h = HUI_GUA[hui - 1]
     off = (yun - 1) % YUN_PER_HUI            # 0..29
@@ -252,6 +254,13 @@ def run_table() -> dict:
         out[zg] = {"统会": v["统会"],
                    "统会支": [HUI_GUA[i - 1]["支"] for i in v["统会"]],
                    "六爻": rows}
+    all_rows = [r for v in out.values() for r in v["六爻"]]
+    out["自检"] = {
+        "四正卦齐备": sorted(k for k in out if k != "自检") == sorted(ZHENG_GUA),
+        "四正卦共24爻": len(all_rows) == 24,
+        "爻变反算全部一致": all(r["爻变反算一致"] for r in all_rows),
+        "24节气无重复": len({r["主节气"] for r in all_rows}) == 24,
+    }
     return out
 
 
@@ -262,6 +271,10 @@ def HUI_GUA_BY_NAME(name: str):
 
 
 def gua_info(name: str) -> dict:
+    if name not in GUA_NAME2POS:
+        raise C.InputError(f"卦名「{name}」不在六十卦（配十二会者）中；"
+                           f"乾、坤、坎、离为四正卦，作闰卦不入六十卦。"
+                           f"可用卦名：{'、'.join(sorted(GUA_NAME2POS))}")
     hui, idx, xia, shang = GUA_NAME2POS[name]
     h = HUI_GUA[hui - 1]
     y = liuyao(xia, shang)
@@ -305,6 +318,15 @@ def info() -> dict:
                         "闰卦": [k for k, v in RUN_YAO.items() if h["会"] in v["统会"]]}
                        for h in HUI_GUA],
         "开物": KAIWU, "闭物": BIWU, "用数": YONGSHU, "交数": JIAOSHU,
+        "自检": {
+            "元会运世换算自洽": (NIAN_PER_YUAN == HUI_PER_YUAN * NIAN_PER_HUI
+                              == YUN_PER_YUAN * NIAN_PER_YUN
+                              == SHI_PER_YUAN * NIAN_PER_SHI),
+            "十二会齐备": len(HUI_GUA) == HUI_PER_YUAN,
+            "十二会共60卦": sum(len(h["卦"]) for h in HUI_GUA) == 60,
+            "用数=8会240运86400年": (YONGSHU["会数"], YONGSHU["运数"], YONGSHU["年数"])
+                                == (8, 240, 86400),
+        },
     }
 
 
@@ -357,10 +379,12 @@ def selftest() -> dict:
     ok["闭物=戌会谦九三"] = BIWU["会"] == 11 and BIWU["卦"] == "谦" and \
         yun_info(BIWU["运"])["卦"] == "谦"
     ok["用数=8会240运86400年"] = (YONGSHU["会数"], YONGSHU["运数"], YONGSHU["年数"]) == (8, 240, 86400)
-    return {"全部通过": all(ok.values()), "明细": ok}
+    return {"自检": ok, "全部通过": all(ok.values())}
 
 
 if __name__ == "__main__":
+    import sys
+
     import core_io
     core_io.use_utf8_stdout()
 
@@ -368,15 +392,37 @@ if __name__ == "__main__":
     ap.add_argument("mode", choices=["info", "hui", "yun", "run", "gua", "selftest"])
     ap.add_argument("arg", nargs="?")
     a = ap.parse_args()
-    if a.mode == "info":
-        print(json.dumps(info(), ensure_ascii=False, indent=2))
-    elif a.mode == "hui":
-        print(json.dumps(hui_info(int(a.arg)), ensure_ascii=False, indent=2))
-    elif a.mode == "yun":
-        print(json.dumps(yun_info(int(a.arg)), ensure_ascii=False, indent=2))
-    elif a.mode == "run":
-        print(json.dumps(run_table(), ensure_ascii=False, indent=2))
-    elif a.mode == "gua":
-        print(json.dumps(gua_info(a.arg), ensure_ascii=False, indent=2))
-    else:
-        print(json.dumps(selftest(), ensure_ascii=False, indent=2))
+
+    # 需要 / 不需要参数的模式：多传、少传都报错，不静默忽略
+    NEED_ARG = {"hui": True, "yun": True, "gua": True,
+                "info": False, "run": False, "selftest": False}
+    if NEED_ARG[a.mode] and a.arg is None:
+        ap.error(f"{a.mode} 需要 1 个参数（{'会号 1–12' if a.mode == 'hui' else '运号 1–360' if a.mode == 'yun' else '卦名'}）")
+    if not NEED_ARG[a.mode] and a.arg is not None:
+        ap.error(f"{a.mode} 不接受参数，收到 {a.arg!r}")
+
+    try:
+        if a.mode == "info":
+            out = info()
+        elif a.mode == "hui":
+            try:
+                n = int(a.arg)
+            except ValueError:
+                ap.error(f"会号必须是 1–12 的整数，收到 {a.arg!r}")
+            out = hui_info(n)
+        elif a.mode == "yun":
+            try:
+                n = int(a.arg)
+            except ValueError:
+                ap.error(f"运号必须是 1–360 的整数，收到 {a.arg!r}")
+            out = yun_info(n)
+        elif a.mode == "run":
+            out = run_table()
+        elif a.mode == "gua":
+            out = gua_info(a.arg)
+        else:
+            out = selftest()
+    except C.InputError as e:
+        print(f"输入错误：{e}", file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(out, ensure_ascii=False, indent=2))

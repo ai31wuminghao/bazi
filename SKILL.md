@@ -82,35 +82,55 @@ python pan_liuyao.py liuyao --lines 111000 --date 2026-12-17 --hour 10 --moving 
 python pan_liuyao.py meihua --date 2026-12-17 --hour 10
 python pan_qimen.py 2026 12 17 10                          # 仅拆补法；置闰法未实现
 python pan_liuren.py 2026 12 17 10
-python pan_taiyi.py 2026
+python pan_taiyi.py 2026                                  # 年份必填；缺年份不再静默跑自检
+python pan_taiyi.py --selftest                            # 古例自检（不能与年份同时给）
 python pan_fengshui.py bazhai  --year 1990 --gender 男 --sit 乾 --face 巽   # 性别必填
 python pan_fengshui.py xuankong --year 2026 --sit 壬 --face 丙
+python pan_fengshui.py selftest                           # 玄空沈氏旺山旺向表自检
 python pan_misc.py chenggu 1990 1 1 12
 python pan_misc.py wuyun 2026
 python pan_misc.py zeji 2026 12 17
 python pan_misc.py wuge 张 11 三丰 3,4      # <姓> <姓各字笔画,逗号分隔> <名> <名各字笔画,逗号分隔>，恰好 4 个参数
 python pan_misc.py shuli 61            # 单查一数理（可 >81，自动减 80）
 python pan_misc.py shuli-diff          # 81 数理三套分级的全部分歧
+python pan_misc.py shuli-selftest      # 81 数理内嵌表自检
 python pan_huangji.py info             # 皇极经世常量与十二会总表
 python pan_huangji.py hui 7            # 午会详表
 python pan_huangji.py yun 196          # 第 196 运 → 午会鼎九四
 python pan_huangji.py run              # 四正卦闰爻主节气表（含爻变反算校验）
+python pan_huangji.py gua 睽           # 单卦详表
+python pan_huangji.py selftest         # 皇极经世内嵌表自检
 python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --hsys P   # 经纬度、时区必填
 python pan_astro.py 1990 1 1 12 --tz 8 --lon 104.07 --lat 30.67 --bounds egyptian   # 改用埃及界
-python pan_astro.py bounds ptolemy                   # 导出界表
+python pan_astro.py bounds ptolemy     # 导出界表（含自检）
+python pan_astro.py selftest           # 界表自检
+python check_tables.py                 # 数据表可复现性：重新导出到临时目录并与 data/ 逐字节比对
 ```
 
 **所有脚本的共同约定**
 
 - 输入缺失、非法、有歧义时一律**报错并以退出码 2 终止**，不静默降级；看到 `输入错误：…` 即表示本次排盘无效，不得继续断盘。
+- **冲突参数一律报错，不静默忽略**：单独 `--leap` 不给 `--lunar`；给了 `--lon`／`--city` 却关真太阳时
+  （八字 `--no-tst`、其余体系未加 `--tst`）；`--lon` 与 `--city` 经度不一致；给了 `--city` 却查不到
+  （即使同时给了 `--lon` 也不放过）。
+- **参数个数固定**：各模式多传、少传位置参数都报错；模式用不到的选项一律报错（例如 `selftest` 传 `--year`、
+  六爻传 `--nums`、梅花传 `--lines`、非称骨模式传时间类选项）。六爻 `--moving` 爻位重复必须报错
+  （同一爻翻两次等于没动，变卦会等于本卦）。
+- **辅助模式同样输出「自检」字段**：`selftest`／`bounds`／`shuli-diff`／`shuli-selftest`／`info`／`run` 都不例外。
 - 中国 1986–1991 夏令时**始终还原**；夏令时开始日 02:00–02:59 不存在、结束日 01:00–01:59 出现两次，
   遇到这两种情形脚本会报错，歧义须用 `--dst-ambiguous dst|standard` 显式指定。
 - 真太阳时口径：八字默认开启（须给经度），紫微／六壬／奇门／六爻／称骨默认关闭（`--tst` 开启），
   占星不做真太阳时（黄经由世界时直接计算）。口径一律写进落盘文件。
+- 紫微**农历输入**（`--lunar`，含 `--leap`）时月份已显式给定，脚本**不再套用闰月修正**，避免二次处理；
+  公历输入仍按 `fix_leap` 口径（闰月前十五日归本月、后十五日归下月，`--no-fix-leap` 关闭）。
 - 输出编码：脚本一律先调 `core_io.use_utf8_stdout()`——管道／重定向输出 UTF-8，终端保留控制台编码。
   读取脚本输出时按 UTF-8 解码；不要在未设 `PYTHONUTF8=1` 的 Windows 上直接 `print` 中文。
 
-**自检通过是断盘的前置条件**：`python scripts/selftest.py` 退出码须为 0（当前 188/188）。任何脚本改动后必须重跑。
+**自检通过是断盘的前置条件**：`python scripts/selftest.py` 退出码须为 0（当前 250/250）。任何脚本改动后必须重跑。
+
+**数据表可复现性**：`data/` 是脚本内嵌硬表的可读副本，行尾统一 LF（`.gitattributes` 锁定）。
+改动任何硬表后必须跑 `python scripts/check_tables.py`——它重新导出到临时目录并与 `data/` 逐字节比对
+（含行尾与 BOM），不一致即退出码 1；只跑 `export_tables.py` 不算校验。
 
 **脚本输出的「口径声明」与「自检」必须原样抄入落盘文件**，因为其中记录了本次采用的流派与已知分歧；「自检」出现 false 时禁止继续断盘，须先定位问题。
 

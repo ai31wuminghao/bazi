@@ -108,9 +108,18 @@ def _face(sign: str, deg: float) -> str:
     return CHALDEAN7[idx]
 
 
+def _validate_bounds_kind(kind: str) -> str:
+    if kind not in BOUNDS:
+        raise C.InputError(f"界表必须是 {' 或 '.join(sorted(BOUNDS))}，收到 {kind!r}；"
+                           f"两套界表不可混用")
+    return kind
+
+
 def bounds(sign: str, deg: float, kind: str = "ptolemy") -> str:
     """界主：某宫某度所属之界主星。kind ∈ ptolemy / egyptian。"""
-    tab = BOUNDS[kind]
+    tab = BOUNDS[_validate_bounds_kind(kind)]
+    if sign not in tab:
+        raise C.InputError(f"星座必须是十二星座之一，收到 {sign!r}")
     for planet, end in tab[sign]:
         if deg < end:
             return planet
@@ -119,6 +128,7 @@ def bounds(sign: str, deg: float, kind: str = "ptolemy") -> str:
 
 def bounds_table(kind: str = "ptolemy") -> list[dict]:
     """导出某套界表为可读行。"""
+    _validate_bounds_kind(kind)
     rows = []
     for s in SIGNS:
         prev = 0
@@ -129,7 +139,28 @@ def bounds_table(kind: str = "ptolemy") -> list[dict]:
     return rows
 
 
+def bounds_output(kind: str = "ptolemy") -> dict:
+    """界表导出（含统一「自检」字段）。"""
+    _validate_bounds_kind(kind)
+    rows = bounds_table(kind)
+    by_sign = {s: [r for r in rows if r["星座"] == s] for s in SIGNS}
+    return {
+        "界表": BOUNDS_NAME[kind],
+        "行": rows,
+        "自检": {
+            "十二宫齐备": sorted(by_sign) == sorted(SIGNS),
+            "每宫五段": all(len(v) == 5 for v in by_sign.values()),
+            "每宫首段起0°末段止30°": all(v[0]["起度"] == 0 and v[-1]["止度"] == 30
+                                   for v in by_sign.values()),
+            "每宫总宽=30": all(sum(r["宽"] for r in v) == 30 for v in by_sign.values()),
+            "界主只归五曜": all(r["界主"] in ("木星", "金星", "水星", "火星", "土星")
+                           for r in rows),
+        },
+    }
+
+
 def dignity(name: str, lon: float, day: bool, bounds_kind: str = "ptolemy") -> dict:
+    _validate_bounds_kind(bounds_kind)
     sign, deg = _sign(lon)
     res = {"庙": sign in DOMICILE.get(name, []),
            "旺": EXALT.get(name, ("", -1))[0] == sign,
@@ -189,7 +220,7 @@ def selftest() -> dict:
     ok["木星巨蟹5.19°界主=火星（托勒密界 0–6°）"] = d2["界主"] == "火星" and d2["界"] is False
     ok["木星巨蟹5.19°界主=火星（埃及界 0–7°）"] = \
         dignity("木星", 95.1936, True, "egyptian")["界主"] == "火星"
-    return {"全部通过": all(ok.values()), "明细": ok}
+    return {"自检": ok, "全部通过": all(ok.values())}
 
 
 def build(y, m, d, h, minute=0, tz=8.0, lon=None, lat=None, hsys="P",
@@ -200,6 +231,9 @@ def build(y, m, d, h, minute=0, tz=8.0, lon=None, lat=None, hsys="P",
     lon = C.validate_lon(lon)
     lat = C.validate_lat(lat)
     tz = C.validate_tz(tz)
+    if hsys not in HSYS_NAME:
+        raise C.InputError(f"宫位制必须是 {'/'.join(sorted(HSYS_NAME))} 之一，收到 {hsys!r}")
+    _validate_bounds_kind(bounds_kind)
     raw = datetime(y, m, d, h, minute)
     # 夏令时还原：占星一律用标准时，不做真太阳时（黄经由 UT 直接计算）
     dt_local, dst_detail = C.resolve_dst(raw, ambiguous)
@@ -337,12 +371,20 @@ if __name__ == "__main__":
     core_io.use_utf8_stdout()
 
     if len(sys.argv) > 1 and sys.argv[1] in ("selftest", "bounds"):
-        if sys.argv[1] == "selftest":
-            print(json.dumps(selftest(), ensure_ascii=False, indent=2))
-        else:
-            kind = sys.argv[2] if len(sys.argv) > 2 else "ptolemy"
-            print(json.dumps({"界表": BOUNDS_NAME[kind], "行": bounds_table(kind)},
-                             ensure_ascii=False, indent=2))
+        try:
+            if sys.argv[1] == "selftest":
+                if len(sys.argv) > 2:
+                    raise C.InputError(f"selftest 不接受额外参数，收到 {sys.argv[2:]}")
+                out = selftest()
+            else:
+                if len(sys.argv) > 3:
+                    raise C.InputError(f"bounds 只接受 1 个参数（界表名），收到 {sys.argv[2:]}")
+                kind = sys.argv[2] if len(sys.argv) > 2 else "ptolemy"
+                out = bounds_output(kind)
+        except C.InputError as e:
+            print(f"输入错误：{e}", file=sys.stderr)
+            sys.exit(2)
+        print(json.dumps(out, ensure_ascii=False, indent=2))
         sys.exit(0)
     ap = argparse.ArgumentParser()
     ap.add_argument("year", type=int)
