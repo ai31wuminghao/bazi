@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import re
@@ -271,6 +272,22 @@ def run():
           "晚子时" in z_nd["口径声明"]["晚子时"], z_nd["口径声明"]["晚子时"])
     expect_error("紫微 late_zi 非法报错", pan_ziwei.build,
                  1990, 1, 1, 23, "男", late_zi="whatever")
+    # 安星算法：只有 iztro 通用版本一套，不存在假 algorithm 选项
+    check("紫微 build 签名不含假 algorithm 参数",
+          "algorithm" not in inspect.signature(pan_ziwei.build).parameters,
+          str(list(inspect.signature(pan_ziwei.build).parameters)))
+    try:
+        pan_ziwei.build(1990, 1, 1, 12, "男", algorithm="zhongzhou")
+        _fake_algo_rejected = False
+    except TypeError:
+        _fake_algo_rejected = True
+    except Exception:
+        _fake_algo_rejected = False
+    check("紫微 传 algorithm=非 default 报错（不静默按默认算法排却冒名）", _fake_algo_rejected)
+    check("紫微 口径声明安星算法固定为 iztro 通用版本（algorithm=default，唯一实现）",
+          "algorithm=default" in z2["口径声明"]["安星算法"]
+          and "唯一实现" in z2["口径声明"]["安星算法"],
+          z2["口径声明"]["安星算法"])
     # 起紫微算法 5 局 × 30 日全表回归
     ZIWEI_TAB = {
         2: "丑寅寅卯卯辰辰巳巳午午未未申申酉酉戌戌亥亥子子丑丑寅寅卯卯辰",
@@ -577,6 +594,32 @@ def run():
                 hard.append(fn)
     check("自检字段内无硬编码 True（恒真检查）", not hard, f"命中：{hard}")
 
+    # 辅助模式：CLI 层同样必须输出「自检」且全 true（SKILL 承诺「辅助模式同样输出自检」）
+    aux_cli = [
+        ("shuli-diff", ["pan_misc.py", "shuli-diff"]),
+        ("shuli-selftest", ["pan_misc.py", "shuli-selftest"]),
+        ("占星 bounds ptolemy", ["pan_astro.py", "bounds", "ptolemy"]),
+        ("占星 bounds egyptian", ["pan_astro.py", "bounds", "egyptian"]),
+        ("占星 selftest", ["pan_astro.py", "selftest"]),
+        ("风水 selftest", ["pan_fengshui.py", "selftest"]),
+        ("皇极经世 info", ["pan_huangji.py", "info"]),
+        ("皇极经世 run", ["pan_huangji.py", "run"]),
+        ("皇极经世 gua", ["pan_huangji.py", "gua", "睽"]),
+        ("皇极经世 selftest", ["pan_huangji.py", "selftest"]),
+        ("太乙 --selftest", ["pan_taiyi.py", "--selftest"]),
+    ]
+    aux_bad = []
+    for label, argv in aux_cli:
+        p = subprocess.run([sys.executable] + argv, cwd=SCRIPTS, capture_output=True,
+                           text=True, encoding="utf-8")
+        try:
+            d = json.loads(p.stdout) if p.returncode == 0 else None
+        except Exception:
+            d = None
+        if not isinstance(d, dict) or "自检" not in d or not all_true(d["自检"]):
+            aux_bad.append(f"{label}(exit={p.returncode})")
+    check("辅助模式 CLI 输出均含「自检」字段且全 true", not aux_bad, f"缺／未通过：{aux_bad}")
+
     # ================= N. CLI 冒烟 =================
     cli("CLI 八字 正常出盘", ["pan_bazi.py", "1990", "1", "1", "12", "0", "男",
                               "--city", "成都"])
@@ -637,6 +680,9 @@ def run():
         ["pan_ziwei.py", "1990", "1", "1", "12"], expect_exit=2, expect_json=False)
     cli("CLI 紫微 位置参数非整数退出码2",
         ["pan_ziwei.py", "1990", "1", "1", "十二", "男"], expect_exit=2, expect_json=False)
+    cli("CLI 紫微 传不存在的 --algorithm 退出码2（假算法选项已删除）",
+        ["pan_ziwei.py", "--date", "1990-01-01", "--hour", "12", "--gender", "男",
+         "--algorithm", "zhongzhou"], expect_exit=2, expect_json=False)
     cli("CLI 六爻 重复动爻退出码2",
         ["pan_liuyao.py", "liuyao", "--date", "2026-12-17", "--hour", "10",
          "--lines", "111000", "--moving", "3,3"], expect_exit=2, expect_json=False)
@@ -679,6 +725,28 @@ def run():
     cli("CLI 数据表校验在非 UTF-8 环境下不崩溃",
         ["check_tables.py"],
         env_extra={"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+
+    # ================= O. 文档与实现一致性 =================
+    def _read_doc(name):
+        p = os.path.join(SCRIPTS, "..", name)
+        with open(p, encoding="utf-8") as f:
+            return f.read()
+
+    skill_md = _read_doc("SKILL.md")
+    check("SKILL.md 输出规则：默认只给结论，口径与自检明细默认不展开",
+          "默认只给结果" in skill_md and "默认不展开" in skill_md
+          and "口径声明" in skill_md and "自检明细" in skill_md)
+    check("SKILL.md 输出规则：仅口径影响结论时提醒一句；追问「怎么算的」才展示完整口径与自检",
+          "只在口径会影响结论时提醒一句" in skill_md
+          and "怎么算的" in skill_md
+          and "再展示完整口径声明与自检信息" in skill_md)
+    check("SKILL.md 输出规则：脚本 JSON 保留口径声明与自检，不因前台简洁删除；落盘仍原样抄入",
+          "不得为了前台简洁而删改脚本输出" in skill_md
+          and "必须原样抄入落盘文件" in skill_md
+          and "口径声明原样转述" not in skill_md)
+    ziwei_md = _read_doc(os.path.join("references", "ziwei.md"))
+    check("references/ziwei.md 未宣称存在其他安星 algorithm 选项",
+          "algorithm=default" in ziwei_md and "唯一实现" in ziwei_md)
 
 
 if __name__ == "__main__":

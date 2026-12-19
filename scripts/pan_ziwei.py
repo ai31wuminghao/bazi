@@ -115,13 +115,16 @@ def lunar_day_of(y, m, d, ti):
     return lu.getDay(), lu.getYearInGanZhi(), lu.getMonthInGanZhi(), lu.getDayInGanZhi()
 
 
-def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="default",
+def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True,
           minute=0, lon=None, tz=8.0, use_tst=False, lunar=False, leap=False,
           ambiguous=None, city=None):
     """返回完整紫微盘面 dict。缺时辰／性别一律抛 InputError，不取默认值。
 
     时间口径：默认标准时（钟表时间，仅还原 1986–1991 夏令时）；
     use_tst=True 时才改用真太阳时（须给经度）。紫微主流用标准时，八字主流用真太阳时。
+
+    安星算法只有 iztro 通用版本（algorithm=default）一套；没有其他 algorithm 实现，
+    因此不提供 algorithm 选项（传了会 TypeError，不会静默按默认算法排却声称用了别的算法）。
     """
     import core_calendar as C
     C.validate_gender(gender)
@@ -170,7 +173,7 @@ def build(y, m, d, hour, gender, late_zi="next_day", fix_leap=True, algorithm="d
 
     out = {
         "口径声明": {
-            "安星算法": "iztro 通用版本（algorithm=default）" if algorithm == "default" else algorithm,
+            "安星算法": "iztro 通用版本（algorithm=default，唯一实现；本脚本不提供其他 algorithm 选项）",
             "历法": ("农历输入（月份已显式给定%s），内部不再套用闰月修正，避免二次处理"
                     % ("，含闰月" if leap else "")) if lunar else
                     ("公历输入，内部换算农历；闰月处理：fix_leap=%s"

@@ -118,7 +118,7 @@ bazi/
 │   ├── pan_bazi.py  pan_ziwei.py  pan_liuyao.py  pan_qimen.py
 │   ├── pan_liuren.py  pan_taiyi.py  pan_fengshui.py  pan_misc.py  pan_astro.py
 │   ├── pan_huangji.py       皇极经世：元会运世／六十卦配十二会／四正卦闰爻／开物闭物
-│   ├── selftest.py          回归自检（当前 251/251，退出码 0）
+│   ├── selftest.py          回归自检（当前 260/260，退出码 0）
 │   ├── export_tables.py     把内嵌硬表导出到 data/（LF 行尾）
 │   └── check_tables.py      数据表可复现性：重新导出到临时目录并与 data/ 逐字节比对
 ├── data/                    可读版硬表（由 export_tables.py 从脚本导出，勿手改）
