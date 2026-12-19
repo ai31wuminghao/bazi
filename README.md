@@ -20,7 +20,7 @@ git clone https://github.com/ai31wuminghao/bazi.git ~/.agents/skills/bazi
 # 2) 装依赖（版本已锁定）
 pip install -r ~/.agents/skills/bazi/requirements.txt
 
-# 3) 跑自检（必须 250/250、退出码 0）
+# 3) 跑自检（必须 251/251、退出码 0）
 cd ~/.agents/skills/bazi/scripts && python selftest.py
 
 # 4) 数据表可复现性（重新导出并与 data/ 逐字节比对，退出码 0）
@@ -104,7 +104,7 @@ pip install -r requirements.txt
 
 ```bash
 cd bazi/scripts
-python selftest.py        # 250/250 通过，退出码 0
+python selftest.py        # 251/251 通过，退出码 0
 python check_tables.py    # 重新导出硬表并与 data/ 逐字节比对（含行尾与 BOM），退出码 0
 python export_tables.py   # 仅在需要刷新 data/ 时手动执行
 ```
@@ -293,7 +293,7 @@ bazi/
 │   ├── pan_bazi.py  pan_ziwei.py  pan_liuyao.py  pan_qimen.py
 │   ├── pan_liuren.py  pan_taiyi.py  pan_fengshui.py  pan_misc.py  pan_astro.py
 │   ├── pan_huangji.py       皇极经世：元会运世／六十卦配十二会／四正卦闰爻／开物闭物
-│   ├── selftest.py          回归自检（250/250，退出码 0）
+│   ├── selftest.py          回归自检（251/251，退出码 0）
 │   ├── export_tables.py     把内嵌硬表导出到 data/（LF 行尾）
 │   └── check_tables.py      数据表可复现性：重新导出到临时目录并与 data/ 逐字节比对
 ├── data/                    34 张可读版硬表（由 export_tables.py 导出，勿手改）
@@ -317,7 +317,7 @@ bazi/
 - 太乙缺年份不再静默跑自检；`--selftest` 与年份同时给报错。
 - 数据表可复现性：新增 `scripts/check_tables.py`（重新导出到临时目录并与 `data/` 逐字节比对，含行尾与 BOM），
   CI 改为跑它而非只跑导出；`export_tables.py` 统一写 LF，新增 `.gitattributes` 锁定 LF。
-- 自检由 188 项扩到 250 项：新增冲突参数、多余参数、重复动爻、紫微闰月二次处理、非法界表名、数据表逐字节复现等回归项。
+- 自检由 188 项扩到 251 项：新增冲突参数、多余参数、重复动爻、紫微闰月二次处理、非法界表名、数据表逐字节复现等回归项。
 
 **v1.2（2026-12-19）**
 - 修复静默算错：中国夏令时规则重写（1986/1988/1989/1990/1991 起止日均有变）、八字真太阳时被静默关闭、

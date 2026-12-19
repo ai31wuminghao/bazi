@@ -40,6 +40,9 @@ def _classify(a: bytes, b: bytes) -> str:
 
 
 def main() -> int:
+    import core_io
+    core_io.use_utf8_stdout()
+
     with tempfile.TemporaryDirectory(prefix="bazi_tables_") as tmp:
         env = dict(os.environ)
         env["BAZI_DATA_DIR"] = tmp

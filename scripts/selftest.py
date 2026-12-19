@@ -676,6 +676,9 @@ def run():
     cli("CLI 非 UTF-8 环境下中文输出不崩溃",
         ["pan_bazi.py", "1990", "1", "1", "12", "0", "男", "--city", "成都"],
         env_extra={"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+    cli("CLI 数据表校验在非 UTF-8 环境下不崩溃",
+        ["check_tables.py"],
+        env_extra={"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
 
 
 if __name__ == "__main__":

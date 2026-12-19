@@ -126,7 +126,7 @@ python check_tables.py                 # 数据表可复现性：重新导出到
 - 输出编码：脚本一律先调 `core_io.use_utf8_stdout()`——管道／重定向输出 UTF-8，终端保留控制台编码。
   读取脚本输出时按 UTF-8 解码；不要在未设 `PYTHONUTF8=1` 的 Windows 上直接 `print` 中文。
 
-**自检通过是断盘的前置条件**：`python scripts/selftest.py` 退出码须为 0（当前 250/250）。任何脚本改动后必须重跑。
+**自检通过是断盘的前置条件**：`python scripts/selftest.py` 退出码须为 0（当前 251/251）。任何脚本改动后必须重跑。
 
 **数据表可复现性**：`data/` 是脚本内嵌硬表的可读副本，行尾统一 LF（`.gitattributes` 锁定）。
 改动任何硬表后必须跑 `python scripts/check_tables.py`——它重新导出到临时目录并与 `data/` 逐字节比对
