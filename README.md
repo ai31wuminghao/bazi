@@ -20,7 +20,7 @@ git clone https://github.com/ai31wuminghao/bazi.git ~/.agents/skills/bazi
 # 2) 装依赖（版本已锁定）
 pip install -r ~/.agents/skills/bazi/requirements.txt
 
-# 3) 跑自检（必须 187/187、退出码 0）
+# 3) 跑自检（必须 188/188、退出码 0）
 cd ~/.agents/skills/bazi/scripts && python selftest.py
 ```
 
@@ -101,7 +101,7 @@ pip install -r requirements.txt
 
 ```bash
 cd bazi/scripts
-python selftest.py        # 187/187 通过，退出码 0
+python selftest.py        # 188/188 通过，退出码 0
 python export_tables.py   # 把脚本内嵌硬表重新导出到 data/
 ```
 
@@ -260,10 +260,11 @@ bazi/
 │   ├── core_ganzhi.py       干支／藏干权重／纳音／长生／旬空／十神／刑冲合害破／神煞／节气
 │   ├── core_calendar.py     儒略日／日干支／均时差／真太阳时／中国夏令时／时辰交界／参数校验／农历换算
 │   ├── core_shuli.py        姓名学 81 数理（三套分级并列）＋ 判词 ＋ 诱导作用 ＋ 超 81 换算
+│   ├── core_io.py           输出编码统一（管道一律 UTF-8，非 UTF-8 环境不崩溃）
 │   ├── pan_bazi.py  pan_ziwei.py  pan_liuyao.py  pan_qimen.py
 │   ├── pan_liuren.py  pan_taiyi.py  pan_fengshui.py  pan_misc.py  pan_astro.py
 │   ├── pan_huangji.py       皇极经世：元会运世／六十卦配十二会／四正卦闰爻／开物闭物
-│   ├── selftest.py          回归自检（187/187，退出码 0）
+│   ├── selftest.py          回归自检（188/188，退出码 0）
 │   └── export_tables.py     把内嵌硬表导出到 data/
 ├── data/                    34 张可读版硬表（由 export_tables.py 导出，勿手改）
 ├── references/              11 份执行协议与表项说明
@@ -280,8 +281,9 @@ bazi/
   紫微／占星／风水／六爻的静默默认值、参数校验缺失、五格外格公式错误（单姓会算出外格 0）。
 - 修复文档与实现不一致：五格 CLI 参数格式、奇门置闰法改为显式报错、全部脚本支持农历与闰月输入、
   全部脚本统一「自检」字段（只含校验布尔值）。
-- 自检由 84 项重建为 187 项：删除恒真检查，新增夏令时边界／晚子时／时区／非法输入／CLI 退出码测试与恒真静态审计。
+- 自检由 84 项重建为 188 项：删除恒真检查，新增夏令时边界／晚子时／时区／非法输入／CLI 退出码／非 UTF-8 环境输出测试与恒真静态审计。
 - 工程化：`requirements.txt`（锁版本）、`pyproject.toml`、`LICENSE`、`CHANGELOG.md`、CI；移除未使用的 `sxtwl`。
+- 跨平台：修复英文 Windows（cp1252）下打印中文 JSON 崩溃的问题——管道统一 UTF-8，终端保留控制台编码但不崩溃。
 - Skill 负担：触发词收窄（删单字「界」等）、新增轻量模式、案例目录改非识别性 ID、新增不落盘模式。
 
 **v1.1（2026-12-18）**

@@ -352,6 +352,9 @@ def shuli_diff() -> dict:
 if __name__ == "__main__":
     import sys
 
+    import core_io
+    core_io.use_utf8_stdout()
+
     ap = argparse.ArgumentParser(
         epilog="五格用法：python pan_misc.py wuge <姓> <姓各字笔画,逗号分隔> <名> <名各字笔画,逗号分隔>\n"
                "例：python pan_misc.py wuge 张 11 三丰 3,4")

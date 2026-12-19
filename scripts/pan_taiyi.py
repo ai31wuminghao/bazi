@@ -223,6 +223,9 @@ def selftest() -> dict:
 
 
 if __name__ == "__main__":
+    import core_io
+    core_io.use_utf8_stdout()
+
     ap = argparse.ArgumentParser()
     ap.add_argument("year", type=int, nargs="?")
     ap.add_argument("--base", type=int, default=10153917)

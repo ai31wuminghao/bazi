@@ -60,9 +60,13 @@ def all_true(d: dict) -> bool:
     return bool(d) and all(v is True for v in d.values())
 
 
-def cli(name, argv, expect_exit=0, expect_json=True):
+def cli(name, argv, expect_exit=0, expect_json=True, env_extra=None):
     """跑一次 CLI：退出码与输出格式都要对。"""
-    p = subprocess.run([sys.executable] + argv, cwd=SCRIPTS,
+    env = None
+    if env_extra:
+        env = dict(os.environ)
+        env.update(env_extra)
+    p = subprocess.run([sys.executable] + argv, cwd=SCRIPTS, env=env,
                        capture_output=True, text=True, encoding="utf-8")
     ok = p.returncode == expect_exit
     detail = f"exit={p.returncode}"
@@ -531,8 +535,15 @@ def run():
         expect_exit=2, expect_json=False)
     cli("CLI 皇极经世", ["pan_huangji.py", "info"])
 
+    # 非 UTF-8 环境（英文 Windows 默认 cp1252）下不得因中文输出崩溃
+    cli("CLI 非 UTF-8 环境下中文输出不崩溃",
+        ["pan_bazi.py", "1990", "1", "1", "12", "0", "男", "--city", "成都"],
+        env_extra={"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+
 
 if __name__ == "__main__":
+    import core_io
+    core_io.use_utf8_stdout()
     run()
     passed = sum(1 for r in RESULTS if r["通过"])
     total = len(RESULTS)

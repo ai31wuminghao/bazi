@@ -279,6 +279,9 @@ def _tiyong(ti_wx: str, yong_wx: str) -> str:
 if __name__ == "__main__":
     import sys
 
+    import core_io
+    core_io.use_utf8_stdout()
+
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["liuyao", "meihua"])
     ap.add_argument("--lines", type=str, default=None)

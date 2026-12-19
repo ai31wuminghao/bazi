@@ -19,6 +19,9 @@ import pan_astro
 import pan_taiyi
 import pan_liuren
 import pan_huangji
+import core_io
+
+core_io.use_utf8_stdout()
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
 os.makedirs(OUT, exist_ok=True)

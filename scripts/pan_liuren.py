@@ -257,6 +257,9 @@ def build(y, m, d, h, minute=0, lon=None, gui="dadian", use_tst=False, tz=8.0,
 if __name__ == "__main__":
     import sys
 
+    import core_io
+    core_io.use_utf8_stdout()
+
     ap = argparse.ArgumentParser()
     ap.add_argument("year", type=int)
     ap.add_argument("month", type=int)

@@ -174,4 +174,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import core_io
+    core_io.use_utf8_stdout()
     main()

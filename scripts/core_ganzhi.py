@@ -258,6 +258,9 @@ def shensha(day_gan: str, year_zhi: str, month_zhi: str, day_zhi: str,
 
 if __name__ == "__main__":
     import json
+
+    import core_io
+    core_io.use_utf8_stdout()
     print(json.dumps({
         "纳音样例": {gz: nayin(gz[0], gz[1]) for gz in ["甲子", "己巳", "丙寅", "壬戌", "癸亥"]},
         "旬空样例": {gz: "".join(xunkong(gz[0], gz[1])) for gz in ["甲子", "丙寅", "壬戌"]},

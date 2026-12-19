@@ -332,6 +332,10 @@ def build(y, m, d, h, minute=0, tz=8.0, lon=None, lat=None, hsys="P",
 
 if __name__ == "__main__":
     import sys
+
+    import core_io
+    core_io.use_utf8_stdout()
+
     if len(sys.argv) > 1 and sys.argv[1] in ("selftest", "bounds"):
         if sys.argv[1] == "selftest":
             print(json.dumps(selftest(), ensure_ascii=False, indent=2))

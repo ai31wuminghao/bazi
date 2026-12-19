@@ -361,6 +361,9 @@ def selftest() -> dict:
 
 
 if __name__ == "__main__":
+    import core_io
+    core_io.use_utf8_stdout()
+
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["info", "hui", "yun", "run", "gua", "selftest"])
     ap.add_argument("arg", nargs="?")

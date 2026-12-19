@@ -355,6 +355,9 @@ def prev_next_jie(dt: datetime) -> dict:
 
 if __name__ == "__main__":
     import json
+
+    import core_io
+    core_io.use_utf8_stdout()
     print(json.dumps({
         "JDN校验": {"1900-01-01": jdn(1900, 1, 1), "1949-10-01": jdn(1949, 10, 1)},
         "日干支校验": {"1949-10-01": day_ganzhi(1949, 10, 1), "2000-01-01": day_ganzhi(2000, 1, 1)},
