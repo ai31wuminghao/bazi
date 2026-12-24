@@ -190,16 +190,28 @@ def wuxing_count(pillars: dict[str, str], weight_mode: str = "6-3-1") -> dict[st
     return {k: round(v, 3) for k, v in cnt.items()}
 
 
+def liuhe_wuxing(a: str, b: str) -> str:
+    """六合化五行：按地支序规范化键查表，任意输入顺序结果一致。"""
+    if LIUHE.get(a) != b:
+        raise ValueError(f"{a}{b}不是六合")
+    key = a + b if ZHI.index(a) < ZHI.index(b) else b + a
+    if key in LIUHE_WX:
+        return LIUHE_WX[key]
+    if key[::-1] in LIUHE_WX:
+        return LIUHE_WX[key[::-1]]
+    raise KeyError(f"LIUHE_WX 缺少六合对：{a}{b}")
+
+
 def relations(zhis: list[str]) -> list[str]:
     """地支刑冲合害破穿，逐项列出（只报存在的）。"""
     out, seen = [], set()
+    present = set(zhis)
     n = len(zhis)
     for i in range(n):
         for j in range(i + 1, n):
             a, b = zhis[i], zhis[j]
-            pair = (a, b)
             if LIUHE.get(a) == b:
-                out.append(f"{a}{b}六合（化{LIUHE_WX[a+b]}）")
+                out.append(f"{a}{b}六合（化{liuhe_wuxing(a, b)}）")
             if LIUCHONG.get(a) == b:
                 out.append(f"{a}{b}六冲")
             if LIUHAI.get(a) == b:
@@ -208,19 +220,24 @@ def relations(zhis: list[str]) -> list[str]:
                 out.append(f"{a}{b}六破")
             for key, grp in XING.items():
                 if a in grp and b in grp:
-                    if len(grp) == 3:
-                        out.append(f"{a}{b}相刑（{key}）")
-                    elif a == b:
-                        out.append(f"{a}自刑")
+                    if len(grp) == 1:
+                        if a == b:
+                            out.append(f"{a}自刑")
+                    elif a != b:
+                        if len(grp) == 3:
+                            out.append(f"{a}{b}相刑（{key}）")
+                        else:  # 子卯相刑
+                            out.append(f"{a}{b}相刑")
     for wx, grp in SANHE.items():
-        if all(z in zhis for z in grp):
+        if all(z in present for z in grp):
             out.append(f"{''.join(grp)}三合{wx}局")
         else:
-            hit = [z for z in grp if z in zhis]
+            hit = [z for z in grp if z in present]
             if len(hit) == 2 and abs(ZHI.index(hit[0]) - ZHI.index(hit[1])) not in (0, 6):
-                out.append(f"{''.join(hit)}半合{wx}（缺{grp[0] if grp[0] not in hit else grp[2]}）")
+                missing = next(z for z in grp if z not in hit)
+                out.append(f"{''.join(hit)}半合{wx}（缺{missing}）")
     for wx, grp in SANHUI.items():
-        if all(z in zhis for z in grp):
+        if all(z in present for z in grp):
             out.append(f"{''.join(grp)}三会{wx}方")
     # 去重保序
     res = []

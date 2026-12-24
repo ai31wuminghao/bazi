@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import inspect
+import itertools
 import json
 import os
 import re
@@ -61,6 +62,22 @@ def all_true(d: dict) -> bool:
     return bool(d) and all(v is True for v in d.values())
 
 
+_PAIR_RE = re.compile(rf"^([{G.ZHI}]{{2}})(.+)$")
+
+
+def _norm_rel(text: str) -> str:
+    """把「申巳六合」规范成「巳申六合」，用于双向/乱序等价比较。"""
+    m = _PAIR_RE.match(text)
+    if not m:
+        return text
+    pair = "".join(sorted(m.group(1), key=G.ZHI.index))
+    return pair + m.group(2)
+
+
+def _norm_rels(items: list[str]) -> list[str]:
+    return sorted(_norm_rel(x) for x in items)
+
+
 def cli(name, argv, expect_exit=0, expect_json=True, env_extra=None):
     """跑一次 CLI：退出码与输出格式都要对。"""
     env = None
@@ -92,6 +109,73 @@ def run():
     check("十神 甲见辛=正官", G.shishen("甲", "辛") == "正官")
     check("六十甲子首尾闭合", G.jiazi_at(0) == "甲子" and G.jiazi_at(59) == "癸亥"
           and G.jiazi_index("癸", "亥") == 59)
+
+    # ================= A2. 地支关系：方向无关与全量回归 =================
+    sym_bad = []
+    for name, table in [("六合", G.LIUHE), ("六冲", G.LIUCHONG),
+                        ("六害", G.LIUHAI), ("六破", G.LIUPO)]:
+        for z in G.ZHI:
+            if table.get(z) == z or table.get(table.get(z)) != z:
+                sym_bad.append(f"{name}:{z}")
+    check("地支关系表 六合/六冲/六害/六破 均为对称映射", not sym_bad, str(sym_bad))
+
+    pair_errs = []
+    for a in G.ZHI:
+        for b in G.ZHI:
+            try:
+                G.relations([a, b])
+            except Exception as e:
+                pair_errs.append(f"{a}{b}:{type(e).__name__}")
+    check("地支 relations 十二支144有序对不抛异常", not pair_errs, str(pair_errs))
+
+    liuhe_bad = []
+    for a, b, wx in [("子", "丑", "土"), ("寅", "亥", "木"), ("卯", "戌", "火"),
+                     ("辰", "酉", "金"), ("巳", "申", "水"), ("午", "未", "火土")]:
+        r1, r2 = G.relations([a, b]), G.relations([b, a])
+        if _norm_rels(r1) != _norm_rels(r2) or not any(f"六合（化{wx}）" in x for x in r1):
+            liuhe_bad.append(f"{a}{b}:{r1}/{r2}")
+    check("地支 relations 六合6组双向等价且化五行正确", not liuhe_bad, str(liuhe_bad))
+
+    for label, pairs, needle in [
+        ("六冲", [("子", "午"), ("丑", "未"), ("寅", "申"), ("卯", "酉"),
+                 ("辰", "戌"), ("巳", "亥")], "六冲"),
+        ("六害", [("子", "未"), ("丑", "午"), ("寅", "巳"), ("卯", "辰"),
+                 ("申", "亥"), ("酉", "戌")], "六害"),
+        ("六破", [("子", "酉"), ("卯", "午"), ("辰", "丑"), ("未", "戌"),
+                 ("寅", "亥"), ("巳", "申")], "六破"),
+    ]:
+        bad = []
+        for a, b in pairs:
+            r1, r2 = G.relations([a, b]), G.relations([b, a])
+            if _norm_rels(r1) != _norm_rels(r2) or not any(needle in x for x in r1):
+                bad.append(f"{a}{b}:{r1}/{r2}")
+        check(f"地支 relations {label}6组双向等价", not bad, str(bad))
+
+    z1, z2 = G.relations(["子", "卯"]), G.relations(["卯", "子"])
+    check("地支 relations 子卯相刑双向均报出且等价",
+          _norm_rels(z1) == _norm_rels(z2) == ["子卯相刑"], f"{z1} / {z2}")
+    self_bad = [z for z in "辰午酉亥" if G.relations([z, z]) != [f"{z}自刑"]]
+    check("地支 relations 辰午酉亥自刑均报出",
+          not self_bad and G.relations(["寅", "寅"]) == [],
+          f"自刑缺：{self_bad}；寅寅={G.relations(['寅', '寅'])}")
+
+    sanhe_bad = []
+    for wx, grp in G.SANHE.items():
+        full = f"{''.join(grp)}三合{wx}局"
+        for perm in itertools.permutations(grp):
+            got = G.relations(list(perm))
+            if got != [full]:
+                sanhe_bad.append(f"{wx}三合{perm}:{got}")
+        for pair in itertools.combinations(grp, 2):
+            hit = [z for z in grp if z in pair]
+            missing = next(z for z in grp if z not in hit)
+            expect = f"{''.join(hit)}半合{wx}（缺{missing}）"
+            for order in (pair, pair[::-1]):
+                got = G.relations(list(order))
+                if got != [expect]:
+                    sanhe_bad.append(f"{wx}半合{order}:{got}≠{expect}")
+    check("地支 relations 三合/半合乱序结果不变（含缺支正确）",
+          not sanhe_bad, str(sanhe_bad[:6]))
 
     # ================= B. 历算 =================
     check("JDN 1900-01-01=2415021", C.jdn(1900, 1, 1) == 2415021)
@@ -747,6 +831,21 @@ def run():
     ziwei_md = _read_doc(os.path.join("references", "ziwei.md"))
     check("references/ziwei.md 未宣称存在其他安星 algorithm 选项",
           "algorithm=default" in ziwei_md and "唯一实现" in ziwei_md)
+
+    bazi_md = _read_doc(os.path.join("references", "bazi.md"))
+    tpl02 = _read_doc(os.path.join("templates", "02_断语.md"))
+    check("文档一致性：流年三层／神煞 C 层／替代假设／反馈校准／自审 9 项",
+          all(k in bazi_md for k in ("发生层", "形态层", "结局层", "至少一个反向或替代解释",
+                                    "神煞只作 C 层修饰", "匿名化回归"))
+          and "自审（强制，9 项）" in skill_md and "自审：9/9 通过" in tpl02
+          and "B 层流年断语" in skill_md,
+          "SKILL.md／references/bazi.md／templates/02_断语.md 不一致")
+    sources_md = _read_doc(os.path.join("classics", "SOURCES.md"))
+    check("classics/SOURCES.md 子平核源表字段齐全且覆盖四书与红鸾",
+          all(k in sources_md for k in ("卷次／篇名", "版本／整理者", "原文短引",
+                                        "核对状态", "分歧说明", "子平真诠", "滴天髓阐微",
+                                        "三命通会", "渊海子平", "红鸾")),
+          "SOURCES.md 子平核源表缺失字段或书目")
 
 
 if __name__ == "__main__":
