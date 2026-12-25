@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import csv
 import json
 import os
 import subprocess
@@ -37,6 +38,47 @@ def _classify(a: bytes, b: bytes) -> str:
         if x != y:
             return f"内容差异（第 {i} 行：新导出「{x[:40]}」／data「{y[:40]}」）"
     return f"内容差异（行数不同：新导出 {len(la)} 行／data {len(lb)} 行）"
+
+
+def _validate_ziwei_brightness(d: str) -> dict:
+    """v1.6：紫微两版亮度表结构与逐格差异表校验。"""
+    zhi = list("寅卯辰巳午未申酉戌亥子丑")
+    allowed = set("庙旺得利平不陷")
+    checks = {}
+    tables = {}
+    for fname, key in (("紫微_主星亮度表.csv", "紫微亮度表_iztro结构"),
+                       ("紫微_主星亮度表_quanshu.csv", "紫微亮度表_quanshu结构")):
+        p = os.path.join(d, fname)
+        rows = None
+        if os.path.isfile(p):
+            with open(p, encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.reader(f))
+        ok = (bool(rows) and rows[0] == ["星"] + zhi and len(rows) == 15
+              and all(len(r) == 13 for r in rows[1:])
+              and len({r[0] for r in rows[1:]}) == 14
+              and all(ch in allowed for r in rows[1:] for ch in r[1:]))
+        checks[key] = ok
+        if ok:
+            tables[fname] = rows
+    diff_ok = False
+    if len(tables) == 2 and checks.get("紫微亮度表_iztro结构") and checks.get("紫微亮度表_quanshu结构"):
+        a = {r[0]: r[1:] for r in tables["紫微_主星亮度表.csv"][1:]}
+        b = {r[0]: r[1:] for r in tables["紫微_主星亮度表_quanshu.csv"][1:]}
+        expected = [(s, z, a[s][i], b[s][i])
+                    for s in a for i, z in enumerate(zhi) if a[s][i] != b[s][i]]
+        dp = os.path.join(d, "紫微_亮度差异_iztro_vs_quanshu.csv")
+        drows = None
+        if os.path.isfile(dp):
+            with open(dp, encoding="utf-8-sig", newline="") as f:
+                drows = list(csv.reader(f))
+        if drows:
+            got = [(r[0], r[1], r[2], r[3]) for r in drows[1:]]
+            diff_ok = (drows[0] == ["星", "宫", "iztro", "quanshu", "备注"]
+                       and all(len(r) == 5 for r in drows)
+                       and got == expected
+                       and len({(r[0], r[1]) for r in drows[1:]}) == len(drows) - 1)
+    checks["紫微亮度差异表逐格一致"] = diff_ok
+    return checks
 
 
 def main() -> int:
@@ -76,6 +118,7 @@ def main() -> int:
             "逐字节一致（含行尾与 BOM）": not diffs,
             "data/ 无导出未覆盖的多余文件": not (old_files - new_files),
         }
+        checks.update(_validate_ziwei_brightness(tmp))
         out = {
             "校验对象": os.path.relpath(DATA, os.path.dirname(HERE)),
             "表数": len(new_files),

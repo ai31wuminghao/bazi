@@ -78,6 +78,8 @@ python pan_bazi.py 1990 1 1 12 0 男 --lon 0 --tz 8        # --lon 0 是合法�
 python pan_bazi.py 2023 2 15 12 0 男 --lunar --leap --city 成都   # 农历输入（--leap 为闰月）
 python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男        # 时辰、性别必填
 python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男 --tst --city 成都   # 改用真太阳时
+python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男 --liunian 2026 --liuyue 6 --liuri 15 --liushi 1   # v1.6 运限四化／自化／来因宫／流年诸曜（不传新参数时输出与 v1.5 逐字段一致）
+python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男 --brightness quanshu --geju   # v1.6 全书亮度表版本／首批九格局
 python pan_liuyao.py liuyao --lines 111000 --date 2026-12-17 --hour 10 --moving 3
 python pan_liuyao.py meihua --date 2026-12-17 --hour 10
 python pan_qimen.py 2026 12 17 10                          # 仅拆补法；置闰法未实现

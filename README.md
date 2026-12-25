@@ -1,6 +1,6 @@
 # bazi — 多体系术数分析 Skill
 
-> 当前版本：v1.5（2026-12-24）
+> 当前版本：v1.6 草案（2026-12-25，未打 tag、未发布；上一稳定版 v1.5）
 
 严谨、客观、可解释的多体系术数分析技能包。
 
@@ -21,7 +21,7 @@ git clone https://github.com/ai31wuminghao/bazi.git ~/.agents/skills/bazi
 # 2) 装依赖（版本已锁定）
 pip install -r ~/.agents/skills/bazi/requirements.txt
 
-# 3) 跑自检（必须 271/271、退出码 0）
+# 3) 跑自检（必须 325/325、退出码 0）
 cd ~/.agents/skills/bazi/scripts && python selftest.py
 
 # 4) 数据表可复现性（重新导出并与 data/ 逐字节比对，退出码 0）
@@ -105,7 +105,7 @@ pip install -r requirements.txt
 
 ```bash
 cd bazi/scripts
-python selftest.py        # 271/271 通过，退出码 0
+python selftest.py        # 325/325 通过，退出码 0
 python check_tables.py    # 重新导出硬表并与 data/ 逐字节比对（含行尾与 BOM），退出码 0
 python export_tables.py   # 仅在需要刷新 data/ 时手动执行
 ```
@@ -124,6 +124,7 @@ CI 在 ubuntu / windows / macos × Python 3.10–3.13 上跑同一套自检与�
 - 紫微农历闰月输入不被闰月修正二次处理；晚子时 `same_day` 的声明文字与实际日期处理一致；
 - 紫微起紫微借数算法 5 局 × 30 日共 150 格，与 `iztro` 实测逐格一致（脚本内另有独立实现交叉校验）；
 - 紫微主星亮度表与 `iztro` 源码逐格比对；
+- 紫微 v1.6：默认输出与 v1.5 逐字段一致；流年干支立春交节边界；大限／流年四化、双四化同宫与叠化；离心／向心自化；来因宫化忌优先追溯；流年诸曜（流禄／流羊／流陀）；流月／流日／流时；闰月与晚子时运限不变性；`iztro`／`quanshu` 两版亮度表 16 格逐格差异；首批九格局合成抽象盘面判定与破格警示；
 - 玄空九运 × 二十四山顺逆，与《沈氏玄空学》旺山旺向列表比对；
 - 太乙《古今图书集成·术数部》辛丑年实例；缺年份不再静默跑自检；
 - 皇极经世四正卦 24 爻全部做爻变反算校验；会号／运号／卦名非法一律友好报错；
@@ -132,7 +133,7 @@ CI 在 ubuntu / windows / macos × Python 3.10–3.13 上跑同一套自检与�
 - 紫微 `build` 签名不含假 `algorithm` 参数，传 `algorithm=非 default` 报 TypeError，CLI `--algorithm` 退出码 2，口径声明固定为 iztro 通用版本（唯一实现）；
 - 辅助模式 CLI 层（`shuli-diff`／`shuli-selftest`／占星 `bounds`／`selftest`／风水 `selftest`／皇极经世 `info`／`run`／`gua`／`selftest`／太乙 `--selftest`）逐条跑通且输出含「自检」并全 true；
 - `SKILL.md` 输出规则文档一致性：默认只给结论、口径与自检明细默认不展开、仅口径影响结论时提醒一句、追问「怎么算的」才展开、脚本 JSON 与落盘仍保留完整口径声明与自检；
-- 数据表逐字节可复现（34 张 CSV，含行尾与 BOM）；
+- 数据表逐字节可复现（36 张 CSV，含行尾与 BOM）；
 - 静态审计：`pan_*.py` 的「自检」字面量内不得出现硬编码 `True`（防止恒真检查）。
 
 ## 脚本用法（均在 `scripts/` 目录下执行）
@@ -141,6 +142,8 @@ CI 在 ubuntu / windows / macos × Python 3.10–3.13 上跑同一套自检与�
 python pan_bazi.py 1990 1 1 12 0 男 --city 成都        # 经度必填；--no-tst 才按钟表时间
 python pan_bazi.py 2023 2 15 12 0 男 --lunar --leap --city 成都   # 农历输入
 python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男        # 时辰、性别必填
+python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男 --liunian 2026 --liuyue 6 --liuri 15 --liushi 1   # v1.6 运限四化／自化／来因宫／流年诸曜
+python pan_ziwei.py --date 1990-01-01 --hour 12 --gender 男 --brightness quanshu --geju   # v1.6 全书亮度表版本／首批九格局
 python pan_liuyao.py liuyao --lines 111000 --date 2026-12-17 --hour 10 --moving 3
 python pan_liuyao.py meihua --date 2026-12-17 --hour 10
 python pan_qimen.py 2026 12 17 10                 # 仅拆补法；置闰法未实现，指定即报错
@@ -265,6 +268,7 @@ python check_tables.py                 # 数据表可复现性校验
 | 姓名学 81 数理吉凶 | **熊崎健翁原表**（4 级：大吉 27／吉 8／中吉 15／凶 31）——唯一可溯源至创始人且原典稳定 | 易卜流通版（5 级 26/8/17/28/2）、豆丁流通版（5 级 30/2/15/33/1）逐数并列；判词取豆丁版 1–81 四字诀，不作分级依据 |
 | 占星界（bounds） | **Lilly／Solar Fire 版托勒密界**——现代主流软件默认、可复现 | 埃及界（《四书》I.23，`--bounds egyptian`）；迦勒底界未内嵌（托勒密自述其准确性可疑） |
 | 皇极经世六十卦配十二会 | **先天圆图序**（辰会＝睽、兑、履、泰、大畜） | 《绪言》影印 OCR 作「兌聧」判定为误差 |
+| 紫微主星亮度表 | **iztro（默认）** | `--brightness quanshu` 切《全书》各星详文重构表（转录 L2）；16 格逐格差异、切换条件与回归风险见 `registry.md` 专节 |
 
 分歧逐条见 `registry.md` §三（太乙积年、玄空顺逆、紫微庚干四化、六壬昼夜贵、奇门寄宫、晚子时、藏干权重等）。
 
@@ -299,10 +303,10 @@ bazi/
 │   ├── pan_bazi.py  pan_ziwei.py  pan_liuyao.py  pan_qimen.py
 │   ├── pan_liuren.py  pan_taiyi.py  pan_fengshui.py  pan_misc.py  pan_astro.py
 │   ├── pan_huangji.py       皇极经世：元会运世／六十卦配十二会／四正卦闰爻／开物闭物
-│   ├── selftest.py          回归自检（271/271，退出码 0）
+│   ├── selftest.py          回归自检（325/325，退出码 0）
 │   ├── export_tables.py     把内嵌硬表导出到 data/（LF 行尾）
 │   └── check_tables.py      数据表可复现性：重新导出到临时目录并与 data/ 逐字节比对
-├── data/                    34 张可读版硬表（由 export_tables.py 导出，勿手改）
+├── data/                    36 张可读版硬表（由 export_tables.py 导出，勿手改；含紫微亮度双版本与差异表）
 ├── references/              11 份执行协议与表项说明
 ├── classics/SOURCES.md      已核对原文出处清单（未登记不得引用）
 └── templates/               6 份落盘模板（00 档案／01 排盘／02 断语／03 复盘）
@@ -310,7 +314,16 @@ bazi/
 
 ## 更新日志
 
-当前版本 **v1.5（2026-12-24）**：
+当前版本 **v1.6 草案（2026-12-25，未打 tag、未发布）**：
+
+- 仅升级紫微斗数模块：`pan_ziwei.py` 新增运限四化（大限／流年／流月／流日／流时，立春交节口径）、宫干自化（离心／向心）、来因宫追溯（化忌优先）、生年／大限／流年四化叠加标记、流年诸曜（仅已核对的流禄／流羊／流陀；流昌／流曲／流魁／流钺／流马未核对不输出）。
+- 新增亮度双版本：`--brightness iztro|quanshu`，默认固定 `iztro`；`quanshu` 按《紫微斗数全书》各星详文重构（转录 L2），两版逐格差异 16 格，登记于 `registry.md` 与 `data/紫微_亮度差异_iztro_vs_quanshu.csv`。
+- 新增首批九格局判定 `--geju`：君臣庆会、紫府同宫、府相朝垣、杀破狼、机月同梁、石中隐玉、明珠出海、羊陀夹忌、火铃夹命；必须／加分／破格三层并报，带证据层级与破格警示（杀破狼与君臣庆会放宽条件标 L3 现代说）。
+- 不传新增参数时默认输出与 v1.5 逐字段一致；其他体系排盘算法未改。
+- 文档与来源重构：`references/ziwei.md` 新增 ZW-B2／ZW-A9b／ZW-G；`classics/SOURCES.md` 撤销无影印依据的旧 L1 紫微总条，紫微条目统一按转录 L2 登记；全局等级口径改为 L1 仅影印、L2 转录／整理／注疏、L3 现代工具／说。
+- 自检 271 → 325 项（新增 CLI 层 5 项与文档一致性 4 项）；数据表 34 → 36 张。
+
+上一稳定版 **v1.5（2026-12-24）**：
 
 - 子平八字流年感情应期补全：发生／形态／结局三层分离、判定顺序、神煞降权为 C 层修饰、强制替代假设、执行门禁、反馈校准与匿名化回归模板；输出前自审由 8 项增至 9 项。
 - 修复 `core_ganzhi.relations()` 方向敏感：六合化五行改为无序对规范化查找，申巳／未午等反序不再 `KeyError`；同时修复子卯相刑漏报、三刑组同支误报与半合缺支取错。
@@ -322,6 +335,14 @@ bazi/
 ## 来源
 
 已核对原文出处见 `classics/SOURCES.md`（太乙、玄空、六壬、奇门、称骨、五运六气、择吉、八宅、紫微、子平八字流年感情应期、古典占星界、姓名学、皇极经世、MBTI）。尚未与原文逐条核对的内容在该文件末尾列出，断语中不得引用。
+
+### 紫微斗数模块补全参考仓库
+
+紫微斗数 v1.6 的运限四化、宫干自化、来因宫追溯、流年诸曜、亮度双版本与首批九格局判定，在结构与判定思路上参考并借鉴了开源仓库 [Renhuai123/ziwei-doushu](https://github.com/Renhuai123/ziwei-doushu)（`main` 分支，MIT License，Copyright (c) 2026 紫微研究）。按要求已在 `scripts/pan_ziwei.py` 文件头保留 MIT 版权声明与来源链接。
+
+- **借鉴范围**：`lib/ziwei/sihua.ts`、`patterns*.ts`、`school-config.ts`、`school-data.ts`、`scripts/regression/` 的模块拆分、四化叠加、格局「必须／加分／破格」三层结构与回归测试组织方式；相关逻辑均用 Python 重写，不是直接搬运 TypeScript 代码。
+- **未搬入**：命盘数据集、程序生成解读、`lib/classics/` 改写段落、倪海厦原话及课堂笔记正文；参考项目的 `description` 未直接作为断语使用。
+- **古籍核源独立完成**：《紫微斗数全书》原文依据以识典古籍／中华典藏转录本逐条登记于 `classics/SOURCES.md`；参考项目仅作为 L3 现代项目登记。明珠出海等条件按《全书》原文采用，不照搬参考项目（如参考项目作对宫丑日月，本技能按《全书》作未宫安命、日卯月亥来朝）。
 
 ## 免责声明
 

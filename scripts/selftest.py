@@ -392,6 +392,210 @@ def run():
                 == pan_ziwei.YIN0[pan_ziwei.tianfu_index(i)] for i in range(12))
     check("紫微 天府镜像公式全表一致", ok_tf)
 
+    # ================= D2. 紫微 v1.6 草案：运限／亮度双版本／首批格局 =================
+    # 1) 默认向后兼容
+    check("紫微 v1.6 默认不新增 运限/格局/亮度版本 键",
+          not any(k in z2 for k in ("运限", "格局", "亮度版本")),
+          str([k for k in ("运限", "格局", "亮度版本") if k in z2]))
+    check("紫微 v1.6 默认亮度声明保持 v1.5 原文",
+          z2["口径声明"]["亮度"]
+          == "庙旺得利平不陷，来自 iztro 内置亮度表；本脚本另内置副本做一致性自检")
+    zy = pan_ziwei.build(1990, 1, 1, 12, "男", liunian=2026)
+    y = zy["运限"]
+    check("紫微 运限查询不改变本命盘（仅新增 运限 键）",
+          {k: v for k, v in zy.items() if k != "运限"} == z2 and all_true(zy["自检"]))
+    # 2) 流年干支与立春边界
+    check("紫微 流年干支换算 2024=甲辰、2025=乙巳",
+          pan_ziwei.liunian_ganzhi(2024) == ("甲", "辰")
+          and pan_ziwei.liunian_ganzhi(2025) == ("乙", "巳"))
+    check("紫微 流年干支立春边界 2024-02-04 12时=癸卯 / 18时=甲辰",
+          pan_ziwei.liunian_ganzhi_at(2024, 2, 4, 12) == ("癸", "卯")
+          and pan_ziwei.liunian_ganzhi_at(2024, 2, 4, 18) == ("甲", "辰")
+          and pan_ziwei.liunian_ganzhi_at(2024, 2, 3, 12) == ("癸", "卯"))
+    # 3) 大限／流年四化
+    check("紫微 运限 2026 丙午流年四化 同机昌廉",
+          y["流年"]["干支"] == "丙午" and y["流年"]["四化"] == pan_ziwei.SIHUA_TABLE["丙"])
+    check("紫微 运限 2026 虚岁38 大限 35–44 子女宫戊干四化",
+          y["目标"]["虚岁"] == 38 and y["大限"]["宫位"] == "子女宫"
+          and y["大限"]["起止"] == [35, 44] and y["大限"]["天干"] == "戊"
+          and y["大限"]["四化"] == pan_ziwei.SIHUA_TABLE["戊"])
+    check("紫微 运限 流年命宫取流年地支宫（午→兄弟宫）",
+          y["流年"]["流年命宫"]["宫名"] == "兄弟宫")
+    check("紫微 运限 口径声明含立春交节、虚岁、立春与正月初一差异提示",
+          "立春交节" in y["口径声明"]["流年干支"]
+          and "虚岁" in y["口径声明"]["大限"]
+          and "正月初一" in y["口径声明"]["流年干支"])
+    # 4) 双四化同宫 / 叠化
+    dual = y["四化叠加"]["双四化同宫"]
+    check("紫微 双四化同宫：生年禄+生年忌同落田宅宫",
+          any(d["宫位"] == "田宅宫"
+              and {"禄", "忌"} <= {e["四化"] for e in d["事件"]} for d in dual))
+    zy29 = pan_ziwei.build(1990, 1, 1, 12, "男", liunian=2029)
+    y29 = zy29["运限"]
+    check("紫微 叠化：2029 己酉 生年/流年同干 文曲叠忌",
+          y29["流年"]["干支"] == "己酉"
+          and any(s["星"] == "文曲" and s["四化"] == "忌"
+                  and s["来源层"] == ["生年", "流年"]
+                  for s in y29["四化叠加"]["星曜叠化"]))
+    check("紫微 叠化宫位标记：田宅宫叠忌（生年+流年）",
+          any(d["宫位"] == "田宅宫" and d["四化"] == "忌"
+              and set(d["来源层"]) == {"生年", "流年"}
+              for d in y29["四化叠加"]["叠化"]))
+    # 5) 宫干自化
+    sh = y["宫干自化"]
+    check("紫微 宫干自化 离心：财帛宫丁干化禄太阴在本宫",
+          any(e["宫位"] == "财帛宫" and e["四化"] == "禄" and e["星"] == "太阴"
+              for e in sh["离心自化"]))
+    check("紫微 宫干自化 向心：财帛宫丁干化权天同在对宫福德",
+          any(e["宫位"] == "财帛宫" and e["四化"] == "权" and e["星"] == "天同"
+              and e["对宫"] == "福德宫" for e in sh["向心自化"]))
+    # 6) 来因宫（化忌优先）
+    ly = y["来因宫"]
+    check("紫微 来因宫 1990 己年生 化忌路径 文曲→田宅→夫妻",
+          ly["生年干"] == "己" and ly["生年化忌星"] == "文曲"
+          and ly["化忌所在宫"] == "田宅宫"
+          and ly["宫干化忌同星之宫"] == ["夫妻宫"]
+          and ly["来因宫"] == ["夫妻宫"] and "己干" in ly["化忌优先路径"])
+    zy91 = pan_ziwei.build(1991, 7, 1, 12, "男", liunian=2026)
+    check("紫微 来因宫 重干多宫并列（1991 辛年 2 宫）",
+          len(zy91["运限"]["来因宫"]["来因宫"]) == 2
+          and "并列" in zy91["运限"]["来因宫"]["边界"])
+    # 7) 流年诸曜（仅已核对项）
+    lyz = y["流年诸曜"]
+    check("紫微 流年诸曜 2026 丙午 流禄巳/流羊午/流陀辰",
+          lyz["已核对"]["流禄"]["地支"] == "巳"
+          and lyz["已核对"]["流羊"]["地支"] == "午"
+          and lyz["已核对"]["流陀"]["地支"] == "辰")
+    check("紫微 流年诸曜 未核对清单含流昌流曲流魁流钺流马且不输出断定",
+          set(lyz["未核对未实现"]) == {"流昌", "流曲", "流魁", "流钺", "流马"}
+          and "安流禄流羊流陀诀" in lyz["来源"])
+    # 8) 流月／流日／流时（可选、声明局限）
+    zymd = pan_ziwei.build(1990, 1, 1, 12, "男", liunian=2026,
+                           liuyue=6, liuri=15, liushi="子")
+    ymd = zymd["运限"]
+    check("紫微 流月 2026 丙午年六月 乙未（五虎遁）",
+          pan_ziwei.month_ganzhi("丙", 6) == ("乙", "未")
+          and ymd["流月"]["干支"] == "乙未")
+    check("紫微 流日 2026 农历六月十五 → 公历 2026-07-28 癸卯",
+          ymd["流日"]["干支"] == "癸卯"
+          and ymd["流日"]["对应公历（示意）"] == "2026-07-28")
+    check("紫微 流时 癸日 子时 壬子（五鼠遁）", ymd["流时"]["干支"] == "壬子")
+    expect_error("紫微 流月无流年报错", pan_ziwei.build, 1990, 1, 1, 12, "男", liuyue=6)
+    expect_error("紫微 流日无流月报错", pan_ziwei.build, 1990, 1, 1, 12, "男",
+                 liunian=2026, liuri=15)
+    expect_error("紫微 流时无流日报错", pan_ziwei.build, 1990, 1, 1, 12, "男",
+                 liunian=2026, liuyue=6, liushi="子")
+    expect_error("紫微 流年越界报错", pan_ziwei.build, 1990, 1, 1, 12, "男", liunian=1800)
+    expect_error("紫微 流时越界报错", pan_ziwei.build, 1990, 1, 1, 12, "男",
+                 liunian=2026, liuyue=6, liuri=15, liushi=24)
+    expect_error("紫微 流日农历月小越界报错", pan_ziwei.build, 1990, 1, 1, 12, "男",
+                 liunian=2026, liuyue=2, liuri=30)
+    # 9) 闰月与晚子时下运限不变性
+    zl_flow = pan_ziwei.build(2023, 2, 16, 6, "男", lunar=True, leap=True, liunian=2040)
+    check("紫微 闰月本命盘在运限查询下不变（仅新增 运限）",
+          {k: v for k, v in zl_flow.items() if k != "运限"} == zl
+          and all_true(zl_flow["自检"]))
+    check("紫微 闰月运限大限宫与本命大限表一致",
+          zl_flow["运限"]["大限"].get("宫位") in
+          [p["宫名"] for p in zl["十二宫"] if p["大限"]
+           and p["大限"]["起止"][0] <= zl_flow["运限"]["目标"]["虚岁"] <= p["大限"]["起止"][1]])
+    zn_flow = pan_ziwei.build(1990, 1, 1, 23, "男", late_zi="next_day", liunian=2026)
+    zs_flow = pan_ziwei.build(1990, 1, 1, 23, "男", late_zi="same_day", liunian=2026)
+    check("紫微 晚子时两种口径附加运限不改变本命盘",
+          {k: v for k, v in zn_flow.items() if k != "运限"} == z_nd
+          and {k: v for k, v in zs_flow.items() if k != "运限"} == z_sd)
+    check("紫微 晚子时两种口径流年/流曜/四化层一致（不依赖出生时）",
+          all(zn_flow["运限"][k] == zs_flow["运限"][k]
+              for k in ("流年", "流年诸曜", "四化层")))
+    # 10) 亮度表双版本逐格比对
+    def _bval(chart, gong, star):
+        for p in chart["十二宫"]:
+            if p["宫名"] == gong:
+                for s in p["主星"]:
+                    if s["星"] == star:
+                        return s.get("brightness")
+        return None
+    zq = pan_ziwei.build(1990, 1, 1, 12, "男", brightness="quanshu")
+    check("紫微 --brightness quanshu 替换主星亮度（命宫未天梁 旺→庙）且自检全 true",
+          _bval(z2, "命宫", "天梁") == "旺" and _bval(zq, "命宫", "天梁") == "庙"
+          and zq.get("亮度版本") == "quanshu" and all_true(zq["自检"])
+          and "quanshu" in zq["口径声明"]["亮度"])
+    bdiff = pan_ziwei.brightness_diff()
+    bset = {(d["星"], d["宫"]) for d in bdiff}
+    check("紫微 两版亮度表 14×12=168 格逐格差异=16 格且无重复",
+          len(bdiff) == 16 and len(bset) == 16
+          and all((pan_ziwei.BRIGHTNESS[s][i] != pan_ziwei.BRIGHTNESS_QUANSHU[s][i])
+                  == ((s, pan_ziwei.YIN0[i]) in bset)
+                  for s in pan_ziwei.BRIGHTNESS for i in range(12)))
+    check("紫微 两版亮度差异特定格：太阳酉平/天府子旺/太阴酉庙/七杀酉旺",
+          {("太阳", "酉"): "平", ("天府", "子"): "旺",
+           ("太阴", "酉"): "庙", ("七杀", "酉"): "旺"}
+          == {(d["星"], d["宫"]): d["quanshu"] for d in bdiff if (d["星"], d["宫"]) in
+              {("太阳", "酉"), ("天府", "子"), ("太阴", "酉"), ("七杀", "酉")}})
+    check("紫微 默认亮度=iztro（未传 --brightness 时仍为 iztro 值）",
+          "亮度版本" not in z2 and _bval(z2, "命宫", "天梁") == "旺")
+    # 11) 首批九格局（合成抽象盘面，无真实出生信息）
+    def _zchart(ming_zhi, star_map=None, year_gz="甲子"):
+        other_names = ["兄弟宫", "夫妻宫", "子女宫", "财帛宫", "疾厄宫", "迁移宫",
+                       "交友宫", "官禄宫", "田宅宫", "福德宫", "父母宫"]
+        def conv(lst):
+            return [x if isinstance(x, dict) else {"星": x} for x in (lst or [])]
+        ps = []
+        for b in pan_ziwei.BRANCHES:
+            if b == ming_zhi:
+                nm = "命宫"
+            else:
+                nm = other_names.pop(0)
+            spec = (star_map or {}).get(b, {})
+            ps.append({"宫名": nm, "地支": b, "天干": "甲",
+                       "主星": conv(spec.get("主星")), "辅星": conv(spec.get("辅星")),
+                       "杂曜": conv(spec.get("杂曜")), "大限": None})
+        return {"命宫": {"地支": ming_zhi, "宫名": "命宫"}, "十二宫": ps, "年干支": year_gz}
+
+    def _pat(chart, name):
+        return next(p for p in pan_ziwei.judge_patterns(chart)["判定"] if p["格局名"] == name)
+
+    zz = pan_ziwei.judge_patterns(z2)
+    check("紫微 首批九格局输出齐全、字段齐全、自检全 true",
+          len(zz["判定"]) == 9 and all_true(zz["自检"])
+          and all(all(k in p for k in ("格局名", "成立", "成立条件", "破格警示",
+                                        "涉及宫位", "证据层级", "来源"))
+                  for p in zz["判定"]))
+    p1 = _pat(_zchart("寅", {"寅": {"主星": ["紫微"], "辅星": ["左辅", "右弼"]}}), "君臣庆会")
+    p1b = _pat(_zchart("寅", {"寅": {"主星": ["紫微"]}, "午": {"辅星": ["左辅"]},
+                              "戌": {"辅星": ["右弼"]}}), "君臣庆会")
+    check("紫微 君臣庆会 本格=紫微左右同守命（B）；三方会照仅 L3 现代放宽",
+          p1["成立"] and p1["证据层级"] == "B" and p1b["成立"]
+          and p1b["证据层级"] == "L3 现代说" and "现代放宽" in p1b["判定"])
+    p2 = _pat(_zchart("寅", {"寅": {"主星": ["紫微", "天府"]},
+                              "午": {"辅星": ["擎羊"]}}), "紫府同宫")
+    check("紫微 紫府同宫 命宫紫府同守且见煞须同报破格警示",
+          p2["成立"] and p2["证据层级"] == "B" and bool(p2["破格警示"]))
+    p3 = _pat(_zchart("寅", {"午": {"主星": ["天府"]}, "戌": {"主星": ["天相"]}}), "府相朝垣")
+    check("紫微 府相朝垣 三方四正会齐府相且不同守命", p3["成立"] and p3["证据层级"] == "B")
+    p4 = _pat(_zchart("寅", {"寅": {"主星": ["七杀"]}, "午": {"主星": ["破军"]},
+                              "戌": {"主星": ["贪狼"]}}), "杀破狼")
+    check("紫微 杀破狼 成格但证据层级=L3 现代说（不冒充 B）",
+          p4["成立"] and p4["证据层级"] == "L3 现代说")
+    p5 = _pat(_zchart("寅", {"寅": {"主星": ["天机"]}, "午": {"主星": ["太阴"]},
+                              "戌": {"主星": ["天同"]}, "申": {"主星": ["天梁"]}}), "机月同梁")
+    check("紫微 机月同梁 三方四正会齐机月同梁", p5["成立"] and p5["证据层级"] == "B")
+    p6 = _pat(_zchart("子", {"子": {"主星": ["巨门"]}, "辰": {"辅星": [{"星": "文昌", "mutagen": "科"}]},
+                              "申": {"辅星": [{"星": "左辅", "mutagen": "禄"}]}}), "石中隐玉")
+    check("紫微 石中隐玉 子午巨门守命且三方科禄加分", p6["成立"] and p6["证据层级"] == "B")
+    p7 = _pat(_zchart("未", {"卯": {"主星": ["太阳"]}, "亥": {"主星": ["太阴"]}}), "明珠出海")
+    p7b = _pat(_zchart("未", {"丑": {"主星": ["太阳", "太阴"]}}), "明珠出海")
+    check("紫微 明珠出海 未宫空+太阳卯+太阴亥（B）；对宫丑日月不成立",
+          p7["成立"] and p7["证据层级"] == "B" and not p7b["成立"])
+    p8 = _pat(_zchart("申", {"申": {"主星": [{"星": "天同", "mutagen": "忌"}],
+                                    "辅星": ["禄存"]},
+                              "酉": {"辅星": ["擎羊"]}, "未": {"辅星": ["陀罗"]}}), "羊陀夹忌")
+    check("紫微 羊陀夹忌 命宫化忌+禄存+羊陀邻夹（B）且只作结构警示",
+          p8["成立"] and p8["证据层级"] == "B" and bool(p8["破格警示"]))
+    p9 = _pat(_zchart("寅", {"丑": {"辅星": ["火星"]}, "卯": {"辅星": ["铃星"]}}), "火铃夹命")
+    check("紫微 火铃夹命 火铃分居命宫两邻（B）且带吉凶同报警示",
+          p9["成立"] and p9["证据层级"] == "B" and bool(p9["破格警示"]))
+
     # ================= E. 六爻／梅花 =================
     _s = C.Solar.fromYmdHms(2026, 12, 17, 10, 0, 0)
     _ec = _s.getLunar().getEightChar()
@@ -801,6 +1005,21 @@ def run():
     cli("CLI 杂项 非称骨模式传时间参数退出码2",
         ["pan_misc.py", "wuyun", "2026", "--lunar"], expect_exit=2, expect_json=False)
     cli("CLI 数据表可复现性校验（导出后逐字节比对）", ["check_tables.py"])
+    cli("CLI 紫微 v1.6 运限查盘（流年/月/日/时）",
+        ["pan_ziwei.py", "--date", "1990-01-01", "--hour", "12", "--gender", "男",
+         "--liunian", "2026", "--liuyue", "6", "--liuri", "15", "--liushi", "1"])
+    cli("CLI 紫微 v1.6 亮度 quanshu 与格局",
+        ["pan_ziwei.py", "--date", "1990-01-01", "--hour", "12", "--gender", "男",
+         "--brightness", "quanshu", "--geju"])
+    cli("CLI 紫微 v1.6 --brightness 非法值退出码2",
+        ["pan_ziwei.py", "--date", "1990-01-01", "--hour", "12", "--gender", "男",
+         "--brightness", "bogus"], expect_exit=2, expect_json=False)
+    cli("CLI 紫微 v1.6 单独 --liuyue 退出码2",
+        ["pan_ziwei.py", "--date", "1990-01-01", "--hour", "12", "--gender", "男",
+         "--liuyue", "6"], expect_exit=2, expect_json=False)
+    cli("CLI 紫微 v1.6 流月越界退出码2",
+        ["pan_ziwei.py", "--date", "1990-01-01", "--hour", "12", "--gender", "男",
+         "--liunian", "2026", "--liuyue", "13"], expect_exit=2, expect_json=False)
 
     # 非 UTF-8 环境（英文 Windows 默认 cp1252）下不得因中文输出崩溃
     cli("CLI 非 UTF-8 环境下中文输出不崩溃",
@@ -846,6 +1065,24 @@ def run():
                                         "核对状态", "分歧说明", "子平真诠", "滴天髓阐微",
                                         "三命通会", "渊海子平", "红鸾")),
           "SOURCES.md 子平核源表缺失字段或书目")
+    # v1.6 紫微文档一致性
+    check("references/ziwei.md 含 ZW-B2／ZW-A9b／ZW-G 与流派边界",
+          all(k in ziwei_md for k in ("ZW-B2", "ZW-A9b", "ZW-G", "飞星派", "三合派",
+                                      "quanshu", "立春交节")))
+    registry_md = _read_doc("registry.md")
+    check("registry.md 含亮度版本分歧专节、默认理由、切换条件与回归风险",
+          all(k in registry_md for k in ("紫微亮度表版本分歧（v1.6 登记）", "默认保留",
+                                         "切换条件", "回归风险", "quanshu",
+                                         "安禄权科忌四星变化诀")))
+    check("classics/SOURCES.md 紫微 v1.6 核源表与未核对清单已登记",
+          all(k in sources_md for k in ("紫微无新增 L1", "安流禄流羊流陀诀",
+                                        "论石中隐玉格", "流昌", "ziwei-doushu",
+                                        "转录本")))
+    readme_md = _read_doc("README.md")
+    changelog_md = _read_doc("CHANGELOG.md")
+    check("README.md 与 CHANGELOG.md 已同步 v1.6 草案",
+          "v1.6 草案" in readme_md and "v1.6 草案" in changelog_md
+          and "316/316" not in readme_md)
 
 
 if __name__ == "__main__":

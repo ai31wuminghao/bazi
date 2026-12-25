@@ -68,6 +68,18 @@ for star, s in pan_ziwei.BRIGHTNESS.items():
     rows.append([star] + list(s))
 w_csv("紫微_主星亮度表.csv", ["星"] + YIN0, rows)
 
+# ---------- 2b. 紫微：quanshu 亮度表（《全书》卷三详文重构，L2）
+rows = []
+for star, s in pan_ziwei.BRIGHTNESS_QUANSHU.items():
+    rows.append([star] + list(s))
+w_csv("紫微_主星亮度表_quanshu.csv", ["星"] + YIN0, rows)
+
+# ---------- 2c. 紫微：iztro vs quanshu 逐格差异表
+rows = []
+for d in pan_ziwei.brightness_diff():
+    rows.append([d["星"], d["宫"], d["iztro"], d["quanshu"], d["备注"]])
+w_csv("紫微_亮度差异_iztro_vs_quanshu.csv", ["星", "宫", "iztro", "quanshu", "备注"], rows)
+
 # ---------- 3. 紫微：命主身主
 MINGZHU = {"子": "贪狼", "丑": "巨门", "寅": "禄存", "卯": "文曲", "辰": "廉贞",
            "巳": "武曲", "午": "破军", "未": "武曲", "申": "廉贞", "酉": "文曲",
